@@ -13,7 +13,7 @@ grant usage on schema public to authenticated;
 alter default privileges in schema public grant all on tables to authenticated;
 alter default privileges in schema public grant all on sequences to authenticated;
 `)
-for (const m of ["0001_estrutura.sql", "0002_funcoes_privadas.sql", "0003_editais.sql", "0004_modelos_casd.sql", "0005_configuracoes.sql", "0006_eventos.sql", "0007_resumo_e_subabas.sql", "0008_funil_e_escala.sql", "0009_aniversario_endereco_mensagens.sql", "0010_cadastros_para_converter.sql", "0011_texto_convite_cadastro.sql", "0012_tipos_de_contato.sql", "0013_marcos_dispensados.sql", "0014_mensagem_6_meses.sql", "0015_versoes_das_mensagens.sql", "0016_iteanos.sql", "0017_mensagem_cobranca.sql", "0018_cobranca_por_meio.sql", "0019_recuperacoes_e_contatos_editaveis.sql", "0020_pediu_para_parar.sql", "0021_valor_na_recuperacao.sql", "0022_telefone.sql"]) await db.exec(fs.readFileSync(new URL("../migrations/" + m, import.meta.url), 'utf8'))
+for (const m of ["0001_estrutura.sql", "0002_funcoes_privadas.sql", "0003_editais.sql", "0004_modelos_casd.sql", "0005_configuracoes.sql", "0006_eventos.sql", "0007_resumo_e_subabas.sql", "0008_funil_e_escala.sql", "0009_aniversario_endereco_mensagens.sql", "0010_cadastros_para_converter.sql", "0011_texto_convite_cadastro.sql", "0012_tipos_de_contato.sql", "0013_marcos_dispensados.sql", "0014_mensagem_6_meses.sql", "0015_versoes_das_mensagens.sql", "0016_iteanos.sql", "0017_mensagem_cobranca.sql", "0018_cobranca_por_meio.sql", "0019_recuperacoes_e_contatos_editaveis.sql", "0020_pediu_para_parar.sql", "0021_valor_na_recuperacao.sql", "0022_telefone.sql", "0023_mesma_pessoa.sql"]) await db.exec(fs.readFileSync(new URL("../migrations/" + m, import.meta.url), 'utf8'))
 await db.exec(`
 insert into membros values ('admin@casd.org','Admin','admin',true,now()),('doa@casd.org','Doa','doadores',true,now()),('edi@casd.org','Edi','editais',true,now()),('par@casd.org','Par','parceiros',true,now()),('eve@casd.org','Eve','eventos',true,now()),('ex@casd.org','Ex','doadores',false,now());
 insert into doadores (id,nome) values ('D1','Fulano');
@@ -89,6 +89,11 @@ const casos = [
   ['doa@casd.org', "insert into recuperacoes (doador_id, tipo) values ('D1','desistiu') returning tipo"],
   ['doa@casd.org', "insert into recuperacoes (doador_id, tipo) values ('D1','sumiu') returning tipo"],
   ['doa@casd.org', "update recuperacoes set valor_anterior=60, valor_mensal=100 returning valor_anterior, valor_mensal"],
+  ['admin@casd.org', "insert into doadores (id, nome) values ('D9','Teste Dois') returning id"],
+  ['doa@casd.org', "insert into mesma_pessoa (doador_id, principal_id) values ('D9','D1') returning vinculado_por"],
+  ['edi@casd.org', 'select count(*)::int n from mesma_pessoa'],
+  ['doa@casd.org', "insert into mesma_pessoa (doador_id, principal_id) values ('D1','D1') returning doador_id"],
+  ['doa@casd.org', "delete from mesma_pessoa returning doador_id"],
   ['admin@casd.org', "update doadores set telefone='(12) 3333-4444' where id='D1' returning telefone"],
   ['admin@casd.org', "update doadores set telefone=null, celular='' where id='D1' returning telefone"],
   ['edi@casd.org', "update recuperacoes set valor_mensal=1 returning id"],

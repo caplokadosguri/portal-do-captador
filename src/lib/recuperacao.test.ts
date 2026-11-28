@@ -50,3 +50,18 @@ describe('recuperação de inadimplentes', () => {
     expect(r).toMatchObject({ doadores: 0, porMes: 0, desistiram: 1, emAtraso: 0 });
   });
 });
+
+describe('mesma pessoa com dois cadastros', () => {
+  it('o secundário some da lista e o plano conta da doação mais antiga', async () => {
+    const { juntarCadastros, inicioDoPlano } = await import('./carteira');
+    const d = (id: string, celular: string | null) => ({ id, nome: id, email: null, celular }) as never;
+    const r = juntarCadastros([d('A', null), d('B', '12999990001'), d('C', null)], [{ doador_id: 'B', principal_id: 'A' }, { doador_id: 'C', principal_id: 'B' }]);
+    expect(r.doadores.map((x: { id: string }) => x.id)).toEqual(['A']);
+    expect(r.principalDe('C')).toBe('A');
+    expect((r.doadores[0] as { celular: string }).celular).toBe('12999990001');
+    expect(r.vinculadosDe.get('A')!.map((x) => x.id)).toEqual(['B', 'C']);
+    const doacao = (criada_em: string, status = 'Ativa') => ({ id: criada_em, doador_id: 'A', frequencia: 'Mensal', status, criada_em }) as never;
+    expect(inicioDoPlano([doacao('2026-10-31'), doacao('2025-05-05')], null)).toBe('2025-05-05');
+    expect(inicioDoPlano([doacao('2026-10-31'), doacao('2024-01-01', 'Cancelada')], null)).toBe('2026-10-31');
+  });
+});

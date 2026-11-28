@@ -79,7 +79,7 @@ export default function Doadores() {
   const encontrados = useMemo(() => {
     const q = busca.trim().toLowerCase();
     if (!carteira || q.length < 2) return [];
-    return carteira.visoes.filter((v) => `${v.doador.nome ?? ''} ${v.doador.email ?? ''}`.toLowerCase().includes(q)).slice(0, 40);
+    return carteira.visoes.filter((v) => [v.doador, ...v.vinculados].map((d) => `${d.nome ?? ''} ${d.email ?? ''}`).join(' ').toLowerCase().includes(q)).slice(0, 40);
   }, [busca, carteira]);
 
   if (carregando) return <Carregando />;

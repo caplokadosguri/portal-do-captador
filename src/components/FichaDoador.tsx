@@ -153,6 +153,9 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
   const [editando, setEditando] = useState<{ id: string; canal: string; motivo: string; resultado: string; nota: string; data: string } | null>(null);
   const [apagando, setApagando] = useState<string | null>(null);
   const [obsRecuperacao, setObsRecuperacao] = useState('');
+  // Mesma pessoa em outro cadastro da Trackmob: busca e vínculo feitos pelo membro.
+  const [buscaVinculo, setBuscaVinculo] = useState<string | null>(null);
+  const [achados, setAchados] = useState<{ id: string; nome: string | null; email: string | null; cadastrado_em: string | null }[]>([]);
   // Valor com que voltou a doar (pode mudar ao voltar da inadimplência).
   const [valorNovo, setValorNovo] = useState(() => (principal?.valor != null ? String(principal.valor) : ''));
   const [editandoValor, setEditandoValor] = useState<{ anterior: string; novo: string } | null>(null);
@@ -160,7 +163,7 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
   const [aviso, setAviso] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null);
 
   const buscarHistorico = () =>
-    supabase().from('contatos').select('*').eq('doador_id', doador.id).order('criado_em', { ascending: false }).limit(50);
+    supabase().from('contatos').select('*').in('doador_id', [doador.id, ...visao.vinculados.map((v) => v.id)]).order('criado_em', { ascending: false }).limit(50);
 
   async function carregarHistorico() {
     const { data } = await buscarHistorico();
@@ -342,6 +345,31 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
     if (!visao.recuperado) return;
     const { error } = await supabase().from('recuperacoes').delete().eq('id', visao.recuperado.id);
     resultado(error, 'Marcação desfeita.');
+  }
+
+  async function buscarCadastros(termo: string) {
+    setBuscaVinculo(termo);
+    const t = termo.trim().replace(/[%,()]/g, ' ');
+    if (t.length < 3) return setAchados([]);
+    const ja = new Set([doador.id, ...visao.vinculados.map((v) => v.id)]);
+    const { data } = await supabase().from('doadores').select('id,nome,email,cadastrado_em')
+      .or(`nome.ilike.%${t}%,email.ilike.%${t}%`).order('nome').limit(12);
+    setAchados(((data as typeof achados) ?? []).filter((d) => !ja.has(d.id)));
+  }
+
+  async function vincular(outroId: string) {
+    const sb = supabase();
+    // Quem já tinha o outro como principal passa a apontar para este.
+    await sb.from('mesma_pessoa').update({ principal_id: doador.id }).eq('principal_id', outroId);
+    const { error } = await sb.from('mesma_pessoa').upsert({ doador_id: outroId, principal_id: doador.id });
+    setBuscaVinculo(null);
+    setAchados([]);
+    resultado(error, 'Cadastros vinculados: as doações e os contatos dos dois aparecem juntos, e o plano conta da doação mais antiga.');
+  }
+
+  async function desvincular(outroId: string) {
+    const { error } = await supabase().from('mesma_pessoa').delete().eq('doador_id', outroId);
+    resultado(error, 'Cadastro desvinculado.');
   }
 
   async function salvarBrinde(status: string) {
@@ -662,6 +690,42 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
             </div>
           </section>
         )}
+
+        <section className="cartao pilha" style={{ gap: 8 }}>
+          <strong>Mesma pessoa em outro cadastro</strong>
+          {visao.vinculados.length === 0 && buscaVinculo === null && (
+            <span className="pequeno suave">
+              Se esta pessoa tem outro cadastro na Trackmob (outro nome, e-mail ou doação), vincule aqui: as doações e os contatos aparecem juntos e o plano conta da doação mais antiga.
+            </span>
+          )}
+          {visao.vinculados.map((v) => (
+            <div key={v.id} className="linha" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span>
+                {v.nome ?? 'Sem nome'}{v.email ? ` · ${v.email}` : ''}{v.cadastrado_em ? ` · cadastro de ${formatarData(v.cadastrado_em)}` : ''}
+                {numerosDoDoador(v).map((n) => ` · ${formatarCelular(n.numero)}`).join('')}
+              </span>
+              <button type="button" className="botao-link" onClick={() => desvincular(v.id)}>Desvincular</button>
+            </div>
+          ))}
+          {buscaVinculo === null ? (
+            <div><button type="button" className="botao secundario pequeno" onClick={() => setBuscaVinculo('')}>Vincular outro cadastro desta pessoa</button></div>
+          ) : (
+            <div className="pilha" style={{ gap: 6 }}>
+              <div className="linha" style={{ gap: 8 }}>
+                <input autoFocus aria-label="Buscar outro cadastro" placeholder="Nome ou e-mail do outro cadastro (mín. 3 letras)" value={buscaVinculo}
+                  onChange={(e) => buscarCadastros(e.target.value)} style={{ flex: 1 }} />
+                <button type="button" className="botao secundario pequeno" onClick={() => { setBuscaVinculo(null); setAchados([]); }}>Cancelar</button>
+              </div>
+              {achados.map((d) => (
+                <div key={d.id} className="linha" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span className="pequeno">{d.nome ?? 'Sem nome'}{d.email ? ` · ${d.email}` : ''}{d.cadastrado_em ? ` · cadastro de ${formatarData(d.cadastrado_em)}` : ''}</span>
+                  <button type="button" className="botao pequeno" onClick={() => vincular(d.id)}>É a mesma pessoa</button>
+                </div>
+              ))}
+              {buscaVinculo.trim().length >= 3 && achados.length === 0 && <span className="pequeno suave">Nenhum outro cadastro encontrado.</span>}
+            </div>
+          )}
+        </section>
 
         </>}
 

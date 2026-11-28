@@ -78,6 +78,48 @@ export interface VisaoDoador {
   recuperado: Recuperacao | null;
   /** Data do último contato de cobrança registrado. */
   ultimaCobranca: string | null;
+  /** Outros cadastros da mesma pessoa na Trackmob, vinculados na ficha (lidos junto com este). */
+  vinculados: Doador[];
+}
+
+export interface Vinculo { doador_id: string; principal_id: string }
+
+/**
+ * Cadastros da mesma pessoa: o secundário é lido como se fosse o principal (doações, cobranças,
+ * contatos). Segue cadeias (A -> B -> C) até o principal final.
+ */
+export function juntarCadastros(doadores: Doador[], vinculos: Vinculo[]) {
+  const pai = new Map(vinculos.map((v) => [v.doador_id, v.principal_id]));
+  const principalDe = (id: string) => {
+    let atual = id;
+    for (let i = 0; i < 10 && pai.has(atual); i++) atual = pai.get(atual)!;
+    return atual;
+  };
+  const existentes = new Set(doadores.map((d) => d.id));
+  const vinculadosDe = new Map<string, Doador[]>();
+  const visiveis: Doador[] = [];
+  for (const d of doadores) {
+    const p = principalDe(d.id);
+    if (p !== d.id && existentes.has(p)) vinculadosDe.set(p, [...(vinculadosDe.get(p) ?? []), d]);
+    else visiveis.push(d);
+  }
+  // Sem número no principal, usa o de um cadastro vinculado.
+  const comNumeros = visiveis.map((d) => {
+    const outros = vinculadosDe.get(d.id) ?? [];
+    if (!outros.length) return d;
+    return {
+      ...d,
+      celular: d.celular ?? outros.find((o) => o.celular)?.celular ?? null,
+      telefone: d.telefone ?? outros.find((o) => o.telefone)?.telefone ?? null,
+    };
+  });
+  return { principalDe, doadores: comNumeros, vinculadosDe };
+}
+
+/** Começo no plano: a doação recorrente ativa mais antiga (com dois cadastros/doações, vale a primeira). */
+export function inicioDoPlano(doacoes: Doacao[], principal: Doacao | null): string | null {
+  const datas = doacoes.filter((d) => !ehPontual(d) && !ehCancelada(d) && d.criada_em).map((d) => d.criada_em!).sort();
+  return datas[0] ?? principal?.criada_em ?? null;
 }
 
 export interface Carteira {
@@ -92,7 +134,7 @@ export async function carregarCarteira(): Promise<Carteira> {
   const sb = supabase();
   const hoje = hojeIso();
   const desde = somarMeses(hoje, -14);
-  const [doadores, doacoes, cobrancas, rels, brindes, pontuais, modelos, mensagensDoPlano, dispensas, recuperacoes, contatosDeCobranca] = await Promise.all([
+  const [todosDoadores, doacoes, cobrancas, rels, brindes, pontuais, modelos, mensagensDoPlano, dispensas, recuperacoes, contatosDeCobranca, vinculos] = await Promise.all([
     buscarTudo<Doador>((a, b) => sb.from('doadores').select('*').order('id').range(a, b)),
     buscarTudo<Doacao>((a, b) => sb.from('doacoes').select('*').order('id').range(a, b)),
     buscarTudo<Cobranca>((a, b) => sb.from('cobrancas').select('id,doacao_id,doador_id,competencia,vencimento,pago_em,status,mensagem_erro,importado_em,valor,valor_pago').gte('vencimento', desde).order('id').range(a, b)),
@@ -111,24 +153,29 @@ export async function carregarCarteira(): Promise<Carteira> {
     // Contatos de cobrança recentes: quem voltou a pagar depois deles pede confirmação da recuperação.
     buscarTudo<{ doador_id: string; criado_em: string }>((a, b) =>
       sb.from('contatos').select('doador_id,criado_em').eq('motivo', 'cobranca').gte('criado_em', somarMeses(hoje, -6)).order('criado_em').range(a, b)),
+    buscarTudo<Vinculo>((a, b) => sb.from('mesma_pessoa').select('doador_id,principal_id').order('doador_id').range(a, b)).catch(() => [] as Vinculo[]),
   ]);
+  // Mesma pessoa com dois cadastros: tudo do secundário passa a contar no principal.
+  const { principalDe, doadores, vinculadosDe } = juntarCadastros(todosDoadores, vinculos);
+  const noPrincipal = <T extends { doador_id: string | null }>(lista: T[]) =>
+    lista.map((x) => (x.doador_id && principalDe(x.doador_id) !== x.doador_id ? { ...x, doador_id: principalDe(x.doador_id) } : x));
   const ultimaCobrancaDe = new Map<string, string>();
-  for (const c of contatosDeCobranca) ultimaCobrancaDe.set(c.doador_id, c.criado_em); // em ordem: fica a mais recente
+  for (const c of noPrincipal(contatosDeCobranca)) ultimaCobrancaDe.set(c.doador_id, c.criado_em); // em ordem: fica a mais recente
   const dispensadosDe = new Map<string, Set<string>>();
-  for (const d of dispensas) dispensadosDe.set(d.doador_id, (dispensadosDe.get(d.doador_id) ?? new Set()).add(d.data_marco));
+  for (const d of noPrincipal(dispensas)) dispensadosDe.set(d.doador_id, (dispensadosDe.get(d.doador_id) ?? new Set()).add(d.data_marco));
   const ultimaDoPlano = new Map<string, string>();
-  for (const m of mensagensDoPlano) ultimaDoPlano.set(m.doador_id, m.criado_em); // em ordem: fica a mais recente
+  for (const m of noPrincipal(mensagensDoPlano)) ultimaDoPlano.set(m.doador_id, m.criado_em); // em ordem: fica a mais recente
 
   const porDoador = <T extends { doador_id: string | null }>(lista: T[]) => {
     const m = new Map<string, T[]>();
     for (const x of lista) if (x.doador_id) m.set(x.doador_id, [...(m.get(x.doador_id) ?? []), x]);
     return m;
   };
-  const doacoesDe = porDoador(doacoes);
-  const cobrancasDe = porDoador(cobrancas);
+  const doacoesDe = porDoador(noPrincipal(doacoes));
+  const cobrancasDe = porDoador(noPrincipal(cobrancas));
   const relDe = new Map(rels.map((r) => [r.doador_id, r]));
   const pontualDe = new Map(pontuais.map((p) => [p.doador_id, p]));
-  const recuperacoesDe = porDoador(recuperacoes);
+  const recuperacoesDe = porDoador(noPrincipal(recuperacoes));
 
   const visoes = doadores.map((doador): VisaoDoador => {
     const dd = doacoesDe.get(doador.id) ?? [];
@@ -136,9 +183,10 @@ export async function carregarCarteira(): Promise<Carteira> {
     const principal = doacaoPrincipal(dd);
     const sit = situacao(principal, cc, hoje);
     const recorrenteAtiva = !!principal && !ehPontual(principal) && !ehCancelada(principal);
-    const plano = recorrenteAtiva && principal!.criada_em ? pontoDoPlano(principal!.criada_em, hoje) : null;
-    const devido = recorrenteAtiva && principal!.criada_em ? brindeDevido(principal!.criada_em, hoje) : null;
-    const marco = recorrenteAtiva && principal!.criada_em ? marcoDoPlano(principal!.criada_em, hoje, ultimaDoPlano.get(doador.id) ?? null, dispensadosDe.get(doador.id)) : null;
+    const inicio = recorrenteAtiva ? inicioDoPlano(dd, principal) : null;
+    const plano = inicio ? pontoDoPlano(inicio, hoje) : null;
+    const devido = inicio ? brindeDevido(inicio, hoje) : null;
+    const marco = inicio ? marcoDoPlano(inicio, hoje, ultimaDoPlano.get(doador.id) ?? null, dispensadosDe.get(doador.id)) : null;
     const pontuais = dd.filter(pontualConcluida);
     const atrasoDesde = principal && sit.startsWith('atraso') ? inicioDoAtraso(principal, cc, hoje) : null;
     const recs = recuperacoesDe.get(doador.id) ?? [];
@@ -162,6 +210,7 @@ export async function carregarCarteira(): Promise<Carteira> {
       recuperacoes: recs,
       recuperado: recuperacaoAtual(recs, atrasoDesde),
       ultimaCobranca: ultimaCobrancaDe.get(doador.id) ?? null,
+      vinculados: vinculadosDe.get(doador.id) ?? [],
     };
   });
 
