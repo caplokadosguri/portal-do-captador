@@ -29,6 +29,7 @@ export const COLUNAS: Record<TipoRelatorio, Coluna[]> = {
     { titulo: 'Nome', campo: 'nome', converter: texto },
     { titulo: 'Email', campo: 'email', converter: texto },
     { titulo: 'Celular', campo: 'celular', converter: texto },
+    { titulo: 'Telefone', campo: 'telefone', converter: texto },
     { titulo: 'Valor da doação (R$)', campo: 'valor', converter: numero },
     { titulo: 'Frequência', campo: 'frequencia', converter: texto, obrigatoria: true },
     { titulo: 'Meio de pagamento', campo: 'meio_pagamento', converter: texto },
@@ -58,6 +59,7 @@ export const COLUNAS: Record<TipoRelatorio, Coluna[]> = {
     { titulo: 'Nome', campo: 'nome', converter: texto },
     { titulo: 'Email', campo: 'email', converter: texto },
     { titulo: 'Celular', campo: 'celular', converter: texto },
+    { titulo: 'Telefone', campo: 'telefone', converter: texto },
     { titulo: 'Receber e-mails', campo: 'aceita_email', converter: booleano },
     { titulo: 'Receber ligações', campo: 'aceita_ligacao', converter: booleano },
     { titulo: 'Receber SMS', campo: 'aceita_sms', converter: booleano },
@@ -77,6 +79,7 @@ const APOIO_COBRANCAS: Coluna[] = [
   { titulo: 'Nome do doador', campo: 'nome', converter: texto },
   { titulo: 'E-mail', campo: 'email', converter: texto },
   { titulo: 'Celular', campo: 'celular', converter: texto },
+  { titulo: 'Telefone', campo: 'telefone', converter: texto },
   { titulo: 'Frequência da doação', campo: 'frequencia', converter: texto },
   { titulo: 'Método de pagamento', campo: 'meio_pagamento', converter: texto },
   { titulo: 'Status da doação', campo: 'status', converter: texto },
@@ -104,11 +107,29 @@ export interface ResultadoLeitura {
   apoio?: { doadores: Record<string, unknown>[]; doacoes: Record<string, unknown>[] };
 }
 
+/**
+ * A Trackmob tem dois campos de número ("Celular" e "Telefone"), e o título pode variar
+ * ("Telefone fixo", "Telefone 1", "WhatsApp"...). Liga o primeiro título parecido a cada um.
+ */
+export function apelidarNumeros(indice: Map<string, number>) {
+  const usados = new Set([indice.get('celular'), indice.get('telefone')]);
+  const achar = (teste: (t: string) => boolean) => [...indice].find(([t, i]) => teste(t) && !usados.has(i));
+  if (!indice.has('celular')) {
+    const c = achar((t) => /\b(celular|whatsapp)\b/.test(t) && !/\breceber\b/.test(t));
+    if (c) { indice.set('celular', c[1]); usados.add(c[1]); }
+  }
+  if (!indice.has('telefone')) {
+    const t = achar((x) => /\b(telefone|fone|tel)\b/.test(x) && !/\b(receber|ligac)/.test(x));
+    if (t) indice.set('telefone', t[1]);
+  }
+}
+
 /** Lê o texto de um CSV (vírgula ou ponto e vírgula) e aplica a lista fechada de colunas. */
 export function lerRelatorio(tipo: TipoRelatorio, csv: string): ResultadoLeitura {
   const parse = Papa.parse<string[]>(csv.replace(/^﻿/, ''), { skipEmptyLines: 'greedy' });
   const [cabecalho = [], ...dados] = parse.data;
   const indice = new Map(cabecalho.map((t, i) => [normalizarTitulo(t), i]));
+  apelidarNumeros(indice);
   const colunas = COLUNAS[tipo];
 
   const colunasFaltando = colunas
@@ -189,6 +210,7 @@ export function doacoesDasCobrancas(cobrancas: Record<string, unknown>[], apoio:
     const pagos = cs.map((c) => c.pago_em as string | null).filter((d): d is string => !!d).sort();
     if (!doadores.has(doadorId)) {
       const d: Record<string, unknown> = { id: doadorId, nome: a.nome ?? null, email: a.email ?? null, celular: a.celular ?? null };
+      if (a.telefone !== undefined) d.telefone = a.telefone;
       if (a.tem_endereco !== undefined) d.tem_endereco = a.tem_endereco;
       doadores.set(doadorId, d);
     }
@@ -211,9 +233,9 @@ export function doacoesDasCobrancas(cobrancas: Record<string, unknown>[], apoio:
 export function separarDoacoes(linhas: Record<string, unknown>[]) {
   const doadores = new Map<string, Record<string, unknown>>();
   const doacoes = linhas.map((l) => {
-    const { nome, email, celular, ...doacao } = l;
+    const { nome, email, celular, telefone, ...doacao } = l;
     const id = l.doador_id as string;
-    if (!doadores.has(id)) doadores.set(id, { id, nome, email, celular });
+    if (!doadores.has(id)) doadores.set(id, { id, nome, email, celular, telefone });
     return doacao;
   });
   return { doadores: [...doadores.values()], doacoes };

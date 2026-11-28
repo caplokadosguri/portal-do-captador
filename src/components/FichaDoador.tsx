@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { diasEntre } from '@/lib/texto';
 import { diasAteAniversario } from '@/lib/aniversario';
 import type { Modelo, ParteMensagem, VisaoDoador } from '@/lib/carteira';
-import { formatarCelular, formatarData, formatarReais, linkWhatsApp, modeloDeCobranca, MotivoContato, motivoDoModelo, MOTIVOS_CONTATO, preencherModelo, vcard } from '@/lib/contato';
+import { formatarCelular, formatarData, formatarReais, linkWhatsApp, modeloDeCobranca, MotivoContato, motivoDoModelo, MOTIVOS_CONTATO, numeroParaWhatsApp, numerosDoDoador, preencherModelo, vcard } from '@/lib/contato';
 import { ITEANO, mudaComTratamento, partesDaVariacao, rotuloVersao, saudacaoDaHora, TODAS_VERSOES, Tratamento, TRATAMENTOS, Versao, versaoPreenchida, versaoSugerida } from '@/lib/mensagens';
 import { desistiu, voltouAPagar } from '@/lib/recuperacao';
 import { NOME_SITUACAO } from '@/lib/situacao';
@@ -146,6 +146,8 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
     () => ({ canal: 'ligacao', motivo: motivoDoModelo(chaveModelo), resultado: '', nota: '' }),
   );
   const [historico, setHistorico] = useState<ContatoRegistrado[]>([]);
+  // Celular e Telefone da Trackmob; se forem o mesmo número, aparece um só.
+  const numeros = numerosDoDoador(doador);
   // Perfil do doador ou histórico de contatos (editável).
   const [aba, setAba] = useState<'perfil' | 'contatos'>('perfil');
   const [editando, setEditando] = useState<{ id: string; canal: string; motivo: string; resultado: string; nota: string; data: string } | null>(null);
@@ -202,11 +204,13 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
 
   // Liberado também para quem não aceitou WhatsApp (decisão da diretoria executiva, 16/11/2026); a ficha avisa.
   const pedeTratamento = temVersoes && mudaComTratamento(modeloAtual?.variacoes, versao);
-  const podeWhatsApp = !!linkWhatsApp(doador.celular, 'x') && (!pedeTratamento || !!tratamento);
+  // Celular ou Telefone da Trackmob: o que tiver cara de celular (ou o primeiro válido).
+  const numeroWhats = numeroParaWhatsApp(doador);
+  const podeWhatsApp = !!linkWhatsApp(numeroWhats, 'x') && (!pedeTratamento || !!tratamento);
   const proxima = partes.findIndex((_, i) => !enviadas[i]);
 
   async function enviarParte(i: number) {
-    const link = linkWhatsApp(doador.celular, partes[i].texto);
+    const link = linkWhatsApp(numeroWhats, partes[i].texto);
     if (!link) return;
     window.open(link, '_blank', 'noopener');
     const primeira = !enviadas.some(Boolean);
@@ -230,10 +234,10 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
     }
   }
 
-  async function copiarCelular() {
+  async function copiarNumero(numero: string, rotulo: string) {
     try {
-      await navigator.clipboard.writeText(formatarCelular(doador.celular) ?? '');
-      setAviso({ tipo: 'ok', texto: 'Celular copiado.' });
+      await navigator.clipboard.writeText(formatarCelular(numero) ?? numero);
+      setAviso({ tipo: 'ok', texto: `${rotulo} copiado.` });
     } catch {
       setAviso({ tipo: 'erro', texto: 'Não deu para copiar neste navegador.' });
     }
@@ -509,11 +513,15 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
             ) : (
               <span className="suave">{visao.situacao === 'pontual' ? 'Trilha dos pontuais' : 'Fora do plano'}</span>
             )}
-            <span className="linha" style={{ gap: 8, flexWrap: 'wrap' }}>
-              <span>Celular: {formatarCelular(doador.celular) ?? <span className="suave">não informado</span>}</span>
-              {doador.celular?.trim() && <button type="button" className="botao secundario pequeno" onClick={copiarCelular}>Copiar</button>}
-              {doador.celular?.trim() && !doador.aceita_whatsapp && <span className="suave pequeno">(não aceitou WhatsApp)</span>}
-            </span>
+            {numeros.length === 0 && <span>Celular / telefone: <span className="suave">não informado</span></span>}
+            {numeros.map((n) => (
+              <span key={n.rotulo} className="linha" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <span>{numeros.length > 1 ? n.rotulo : 'Celular / telefone'}: {formatarCelular(n.numero)}</span>
+                <button type="button" className="botao secundario pequeno" onClick={() => copiarNumero(n.numero, n.rotulo)}>Copiar</button>
+                {numeros.length > 1 && n.numero === numeroWhats && <span className="suave pequeno">(usado no WhatsApp)</span>}
+              </span>
+            ))}
+            {numeros.length > 0 && !doador.aceita_whatsapp && <span className="suave pequeno">Não aceitou WhatsApp.</span>}
             <span className="suave">Aceita: {aceites.filter((a) => a.sim).map((a) => a.nome).join(', ') || 'nenhum canal'}</span>
             <span className="linha" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <label className="linha" style={{ gap: 6, alignItems: 'center' }}>

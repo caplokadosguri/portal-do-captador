@@ -3,7 +3,7 @@
 // inadimplente, aniversariante etc. e em que dia entrou na agenda.
 
 import type { VisaoDoador } from './carteira';
-import { telefoneInternacional, vcard } from './contato';
+import { numeroParaWhatsApp, vcard } from './contato';
 
 export const ETIQUETA_DA_FILEIRA: Record<string, string> = {
   atencao: 'Contatos',
@@ -45,7 +45,7 @@ export function contatosDaFileira(chave: string, itens: VisaoDoador[], hoje: str
   const etiqueta = ETIQUETA_DA_FILEIRA[chave];
   if (!etiqueta) return null;
   const doDia = chave === 'checkpoints' ? itens.filter((v) => v.marco && v.marco.dias <= 0) : itens;
-  const comCelular = doDia.filter((v) => telefoneInternacional(v.doador.celular));
+  const comCelular = doDia.filter((v) => numeroParaWhatsApp(v.doador));
   if (!comCelular.length) return null;
   const data = diaMes(hoje);
   const vistos = new Set<string>();

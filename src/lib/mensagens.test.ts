@@ -73,3 +73,20 @@ describe('cobrança pelo meio de pagamento', () => {
     expect(motivoDoModelo('cobranca_pix')).toBe('cobranca');
   });
 });
+
+describe('celular e telefone', () => {
+  it('lê os dois campos da Trackmob, com títulos variados', async () => {
+    const { lerRelatorio } = await import('./relatorios');
+    const csv = 'ID do doador,Nome,Celular,Telefone fixo,Receber WhatsApp\nA1,Ana Teste,,(12) 99999-0001,Sim\nA2,Beto Teste,(12) 99999-0002,(12) 99999-0002,Sim\n';
+    const r = lerRelatorio('doadores', csv);
+    expect(r.linhas.map((l) => [l.celular, l.telefone])).toEqual([[null, '(12) 99999-0001'], ['(12) 99999-0002', '(12) 99999-0002']]);
+  });
+
+  it('mostra um número só quando os dois batem e escolhe o celular para o WhatsApp', async () => {
+    const { numerosDoDoador, numeroParaWhatsApp } = await import('./contato');
+    expect(numerosDoDoador({ celular: '(12) 99999-0002', telefone: '5512999990002' })).toHaveLength(1);
+    expect(numerosDoDoador({ celular: null, telefone: '(12) 99999-0001' }).map((n) => n.rotulo)).toEqual(['Telefone']);
+    expect(numeroParaWhatsApp({ celular: '(12) 3333-4444', telefone: '(12) 99999-0001' })).toBe('(12) 99999-0001');
+    expect(numeroParaWhatsApp({ celular: null, telefone: null })).toBeNull();
+  });
+});

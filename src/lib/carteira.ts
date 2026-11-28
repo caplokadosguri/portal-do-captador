@@ -18,6 +18,8 @@ export interface Doador {
   nome: string | null;
   email: string | null;
   celular: string | null;
+  /** Segundo número da Trackmob (campo "Telefone"). */
+  telefone?: string | null;
   aceita_email: boolean | null;
   aceita_ligacao: boolean | null;
   aceita_sms: boolean | null;

@@ -21,12 +21,12 @@ describe('leitura dos relatórios', () => {
     expect(r.colunasFaltando).toEqual([]);
     expect(r.linhas).toHaveLength(2);
     expect(r.erros).toEqual([{ linha: 4, motivo: 'sem ID do doador' }]);
-    expect(r.colunasDescartadas).toBe(34 - 15);
+    expect(r.colunasDescartadas).toBe(34 - 16); // "Tel. Residencial" agora é lido como telefone
     const ana = r.linhas[0];
     expect(ana).toMatchObject({ id: 'A1', doador_id: 'D1', valor: 50, frequencia: 'Mensal', criada_em: '2026-01-10', ultima_cobranca_paga: '2026-09-05' });
     expect(JSON.stringify(r.linhas)).not.toContain('000.000.000-00');
     const { doadores, doacoes } = separarDoacoes(r.linhas);
-    expect(doadores[0]).toEqual({ id: 'D1', nome: 'Ana Teste', email: 'ana@exemplo.com', celular: '(12) 99999-0000' });
+    expect(doadores[0]).toEqual({ id: 'D1', nome: 'Ana Teste', email: 'ana@exemplo.com', celular: '(12) 99999-0000', telefone: null });
     expect(doacoes[0]).not.toHaveProperty('nome');
   });
 

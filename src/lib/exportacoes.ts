@@ -1,6 +1,7 @@
 // O que vai na planilha de cada setor. Os títulos das colunas são os nomes do
 // cabeçalho nos modelos do CASD (public/modelos/) e também os da planilha padrão.
 
+import { numerosDoDoador } from './contato';
 import type { VisaoDoador } from './carteira';
 import {
   ABRANGENCIAS, ADERENCIAS, Edital, emAberto, ESFERAS, Inscricao, NIVEIS, ordemDaPlanilha, Projeto,
@@ -219,7 +220,7 @@ export const COLUNAS_INADIMPLENTES: Coluna<LinhaInadimplente>[] = [
     // Mês em que a inadimplência começou.
     valor: (l) => (l.v.atrasoDesde ? `${nomeDoMes(l.v.atrasoDesde)}/${l.v.atrasoDesde.slice(0, 4)}` : null),
   },
-  { titulo: 'Telefone / WhatsApp', outrosNomes: ['Telefone', 'Celular'], largura: 18, valor: (l) => l.v.doador.celular },
+  { titulo: 'Telefone / WhatsApp', outrosNomes: ['Telefone', 'Celular'], largura: 18, valor: (l) => numerosDoDoador(l.v.doador).map((x) => x.numero).join(' / ') || null },
   {
     titulo: 'Tempo de inadimplência',
     depoisDe: 'Telefone / WhatsApp',

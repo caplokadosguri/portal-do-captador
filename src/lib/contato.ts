@@ -73,8 +73,32 @@ export function nomeNaAgenda(nome: string | null, etiqueta = 'Doador', data?: st
   return [(nome ?? '').trim() || 'Doador CASD', etiqueta, data].filter(Boolean).join(' - ');
 }
 
-export function vcard(d: { nome: string | null; celular: string | null; email: string | null }, etiqueta = 'Doador', data?: string): string {
-  const tel = telefoneInternacional(d.celular);
+type ComNumeros = { celular: string | null; telefone?: string | null };
+
+/**
+ * Números do doador sem repetição: se Celular e Telefone forem o mesmo número, fica um só.
+ * O celular vem primeiro.
+ */
+export function numerosDoDoador(d: ComNumeros): { rotulo: string; numero: string; internacional: string | null }[] {
+  const lista: { rotulo: string; numero: string; internacional: string | null }[] = [];
+  for (const [rotulo, n] of [['Celular', d.celular], ['Telefone', d.telefone]] as const) {
+    if (!n?.trim()) continue;
+    const internacional = telefoneInternacional(n);
+    if (lista.some((x) => (x.internacional ?? x.numero) === (internacional ?? n.trim()))) continue;
+    lista.push({ rotulo, numero: n.trim(), internacional });
+  }
+  return lista;
+}
+
+/** Número para o WhatsApp: o primeiro com cara de celular (9 dígitos começando com 9); senão, o primeiro válido. */
+export function numeroParaWhatsApp(d: ComNumeros): string | null {
+  const validos = numerosDoDoador(d).filter((x) => x.internacional);
+  const celular = validos.find((x) => /^55\d{2}9\d{8}$/.test(x.internacional!));
+  return (celular ?? validos[0])?.numero ?? null;
+}
+
+export function vcard(d: { nome: string | null; celular: string | null; telefone?: string | null; email: string | null }, etiqueta = 'Doador', data?: string): string {
+  const tels = numerosDoDoador(d).map((x) => x.internacional).filter(Boolean);
   const nome = escaparVcf(nomeNaAgenda(d.nome, etiqueta, data));
   const linhas = [
     'BEGIN:VCARD',
@@ -82,7 +106,7 @@ export function vcard(d: { nome: string | null; celular: string | null; email: s
     // O nome traz a etiqueta para reconhecer a conversa no WhatsApp.
     `N:;${nome};;;`,
     `FN:${nome}`,
-    tel ? `TEL;TYPE=CELL:+${tel}` : null,
+    ...tels.map((t, i) => `TEL;TYPE=${i === 0 ? 'CELL' : 'VOICE'}:+${t}`),
     d.email ? `EMAIL:${escaparVcf(d.email)}` : null,
     'NOTE:Doador CASD',
     'END:VCARD',
