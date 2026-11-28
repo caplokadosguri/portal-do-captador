@@ -90,3 +90,12 @@ describe('celular e telefone', () => {
     expect(numeroParaWhatsApp({ celular: null, telefone: null })).toBeNull();
   });
 });
+
+describe('números no relatório de cobranças', () => {
+  it('pega Celular e Tel. residencial das cobranças', async () => {
+    const { lerRelatorio } = await import('./relatorios');
+    const csv = 'ID da cobrança;ID da doação;ID do doador;Data de vencimento;Status da cobrança;Nome do doador;Celular;Tel. residencial\nC1;D1;P1;05/11/2026;Pago;Ana Teste;(12) 99999-0001;\n';
+    const r = lerRelatorio('cobrancas', csv);
+    expect(r.apoio!.doadores[0]).toMatchObject({ id: 'P1', celular: '(12) 99999-0001', telefone: null });
+  });
+});

@@ -66,6 +66,10 @@ function Bloco({ tipo, titulo, ajuda }: (typeof RELATORIOS)[number]) {
         await enviarEmLotes('doadores', leitura.apoio.doadores.filter((d) => donos.has(d.id)).map((d) => ({ ...d, importado_em: now })));
         await enviarEmLotes('doacoes', novas.map((d) => ({ ...d, importado_em: now })), true);
         await enviarEmLotes('cobrancas', leitura.linhas.map((l) => ({ ...l, importado_em: now })));
+        // O relatório de cobranças às vezes tem o número que falta no de doações e no de doadores:
+        // completa os números de todos os doadores dele (o banco nunca apaga um número já guardado).
+        const comNumero = leitura.apoio.doadores.filter((d) => d.celular || d.telefone);
+        await enviarEmLotes('doadores', comNumero.map((d) => ({ id: d.id, celular: d.celular ?? null, telefone: d.telefone ?? null })));
         extra = novas.length ? ` ${novas.length} doações não estavam no relatório de doações e foram criadas a partir das cobranças.` : '';
       } else {
         await enviarEmLotes(tipo, leitura.linhas.map((l) => ({ ...l, importado_em: now })));
