@@ -149,7 +149,7 @@ export default function FichaParceria({
             </label>
           </div>
           <p className="suave pequeno" style={{ margin: 0 }}>
-            Etapa no funil: <strong>{etapa.rotulo}</strong> ({etapa.descricao.toLowerCase()}). Abordada e classificada como morna ou quente, a empresa passa para o meio do funil.
+            Etapa no funil: <strong title={etapa.descricao}>{etapa.rotulo}</strong>
           </p>
         </section>
         <label className="campo">Observações<textarea value={r.observacoes} onChange={muda('observacoes')} /></label>

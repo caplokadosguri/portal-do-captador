@@ -89,7 +89,8 @@ export default function Doadores() {
   const desatualizado = !!carteira && carteira.visoes.length > 0 && (!carteira.dadosDe || diasEntre(carteira.dadosDe, carteira.hoje) > DIAS_PARA_CONFERIR);
   const contagem = (s: Situacao) => carteira?.visoes.filter((v) => v.situacao === s).length ?? 0;
   const atrasados = contagem('atraso_1') + contagem('atraso_2') + contagem('atraso_3');
-  const mensal = carteira?.visoes.filter((v) => v.situacao === 'em_dia').reduce((s, v) => s + (v.principal?.valor ?? 0), 0) ?? 0;
+  const mensal = carteira?.visoes.filter((v) => v.situacao === 'em_dia').reduce((s, v) => s + (v.valorMensal ?? v.principal?.valor ?? 0), 0) ?? 0;
+  const virou = carteira?.visoes.filter((v) => v.virouMensal).length ?? 0;
   const atencao = fileiras.find((f) => f.chave === 'atencao')?.itens ?? [];
   const primeiro = atencao[0] ?? fileiras.find((f) => f.chave.startsWith('atraso') && f.itens.length)?.itens[0] ?? null;
 
@@ -117,7 +118,7 @@ export default function Doadores() {
       key={v.doador.id}
       titulo={v.doador.nome ?? 'Sem nome'}
       linha={detalhe(v, carteira?.hoje ?? '') || undefined}
-      grande={v.principal?.valor ? formatarReais(v.principal.valor) : undefined}
+      grande={(v.valorMensal ?? v.principal?.valor) ? formatarReais((v.valorMensal ?? v.principal?.valor)!) : undefined}
       selo={NOME_SITUACAO[v.situacao]}
       cor={COR[v.situacao]}
       aoAbrir={() => setAberto(v.doador.id)}
@@ -145,14 +146,10 @@ export default function Doadores() {
                 `${atrasados} em atraso`,
                 `${contagem('pontual')} pontuais`,
                 `${formatarReais(mensal)} por mês`,
+                virou === 1 ? '1 pontual virou mensal' : `${virou} pontuais viraram mensais`,
                 carteira.dadosDe ? `pagamentos de ${formatarData(carteira.dadosDe)}` : null,
               ]
             : []
-        }
-        descricao={
-          carteira
-            ? 'Comece por quem precisa de atenção, depois os atrasos. Cada contato fica registrado na ficha do doador.'
-            : undefined
         }
         acoes={
           primeiro ? (
@@ -172,21 +169,25 @@ export default function Doadores() {
             <span className="sr">Buscar doador</span>
             <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por nome ou e-mail" />
           </label>
-          {carteira && (
-            <p className="resumo">
-              <span>Convertidos de pontual para mensal: <strong>{carteira.visoes.filter((v) => v.virouMensal).length}</strong></span>
-            </p>
-          )}
         </Ferramentas>
 
         {recuperacao && (
           <section className="pilha placar" aria-label="Recuperação de inadimplentes" style={{ gap: 8 }}>
             <h2 className="titulo-placar">Recuperação de inadimplentes</h2>
             <div className="numeros">
-              <div className="numero positivo"><strong>{recuperacao.doadores}</strong><span>Doadores recuperados (voltaram a doar)</span></div>
-              <div className="numero positivo"><strong>{formatarReais(recuperacao.recebido)}</strong><span>Já recebido deles desde que ficaram inadimplentes (pagamentos importados da Trackmob){recuperacao.aguardandoPagamento ? ` · ${recuperacao.aguardandoPagamento} aguardando a próxima importação` : ''}</span></div>
-              <div className="numero positivo"><strong>{formatarReais(recuperacao.porMes)}</strong><span>Por mês de volta (doações mensais dos recuperados){recuperacao.diferencaMensal ? ` · ${recuperacao.diferencaMensal > 0 ? '+' : '−'}${formatarReais(Math.abs(recuperacao.diferencaMensal))} em relação ao valor de antes` : ''}</span></div>
-              <div className="numero negativo"><strong>{recuperacao.emAtraso}</strong><span>Em atraso agora · {formatarReais(recuperacao.porMesEmAtraso)}/mês em risco{recuperacao.desistiram ? ` · ${recuperacao.desistiram} pediram para parar` : ''}</span></div>
+              <div className="numero positivo" title="Inadimplentes que voltaram a doar">
+                <strong>{recuperacao.doadores}</strong><span>Recuperados</span>
+              </div>
+              <div className="numero positivo" title={`Pago por eles desde que ficaram inadimplentes (cobranças importadas da Trackmob)${recuperacao.aguardandoPagamento ? `; ${recuperacao.aguardandoPagamento} aguardando a próxima importação` : ''}`}>
+                <strong>{formatarReais(recuperacao.recebido)}</strong><span>Recebido de volta{recuperacao.aguardandoPagamento ? ` · ${recuperacao.aguardandoPagamento} a confirmar` : ''}</span>
+              </div>
+              <div className="numero positivo" title="Soma das doações mensais dos recuperados">
+                <strong>{formatarReais(recuperacao.porMes)}</strong>
+                <span>Por mês{recuperacao.diferencaMensal ? ` · ${recuperacao.diferencaMensal > 0 ? '+' : '−'}${formatarReais(Math.abs(recuperacao.diferencaMensal))} vs. antes` : ''}</span>
+              </div>
+              <div className="numero negativo" title={`${formatarReais(recuperacao.porMesEmAtraso)} por mês em risco`}>
+                <strong>{recuperacao.emAtraso}</strong><span>Em atraso · {formatarReais(recuperacao.porMesEmAtraso)}/mês{recuperacao.desistiram ? ` · ${recuperacao.desistiram} pararam` : ''}</span>
+              </div>
             </div>
           </section>
         )}
@@ -194,8 +195,7 @@ export default function Doadores() {
         {erro && <p className="aviso erro">Erro ao carregar: {erro}</p>}
         {carteira && desatualizado && (
           <p className="aviso" role="note">
-            <strong>Os dados de pagamento são de {carteira.dadosDe ? formatarData(carteira.dadosDe) : 'uma data desconhecida'}.</strong>{' '}
-            Antes de cobrar alguém, confira na Trackmob se já pagou, ou peça à diretoria uma importação nova dos relatórios.
+            Pagamentos de {carteira.dadosDe ? formatarData(carteira.dadosDe) : 'data desconhecida'}: importe os relatórios novos ou confira na Trackmob antes de cobrar.
           </p>
         )}
 
@@ -206,7 +206,7 @@ export default function Doadores() {
         )}
 
         {carteira && carteira.visoes.length === 0 && (
-          <p className="aviso">Ainda não há doadores. A diretoria importa os relatórios da Trackmob em Início › Importar.</p>
+          <p className="aviso">Nenhum doador ainda. Importe os relatórios em Início › Importar.</p>
         )}
 
         {fileiras.filter((f) => f.itens.length > 0).map((f) => (

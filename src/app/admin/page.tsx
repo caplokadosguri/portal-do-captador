@@ -50,7 +50,6 @@ export default function Admin() {
         titulo={`Olá, ${membro.nome.split(' ')[0]}`}
         cor="#3192B3"
         meta={numeros ? [`${numeros.membros} membros ativos`, `${numeros.doadores} doadores`, `${numeros.editais} editais abertos`, `${numeros.projetos} projetos`] : []}
-        descricao="Você vê todas as áreas. As planilhas do CASD no Drive se atualizam sozinhas quando alguém salva algo no portal."
       />
       <div className="miolo">
         <Fileira titulo="Áreas da Captação" cor="#F9B341">

@@ -104,7 +104,7 @@ export default function Editais() {
         <Destaque
           rotulo="Editais"
           titulo={dados ? 'Nenhum edital aberto' : 'Carregando editais…'}
-          descricao={dados ? 'Lance os editais filtrados da planilha da consultoria e eles aparecem aqui, organizados por prazo e prioridade.' : undefined}
+          descricao={dados ? 'Importe a planilha da consultoria para começar.' : undefined}
         />
       )}
 

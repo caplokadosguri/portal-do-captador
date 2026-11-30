@@ -32,6 +32,8 @@ const CANAIS: [string, string, keyof VisaoDoador['doador'] | null][] = [
   ['sms', 'SMS', 'aceita_sms'], ['carta', 'Carta', 'aceita_cartas'], ['presencial', 'Presencial', null],
 ];
 
+type Aba = 'dados' | 'mensagem' | 'historico' | 'acompanhamento';
+
 interface ContatoRegistrado { id: string; membro: string; canal: string; motivo: string; modelo: string | null; versao?: number | null; resultado: string | null; nota: string | null; criado_em: string }
 
 /** "100", "100,50" ou "R$ 1.234,56" -> número; vazio ou inválido -> null. */
@@ -91,7 +93,7 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
     const base = m.partes?.length ? m.partes : [{ rotulo: 'Mensagem', texto: m.texto }];
     const partes = (m.variacoes && partesDaVariacao(m.variacoes, ver, trat ?? 'm')) || base;
     const dados = {
-      nome: doador.nome, valor: principal?.valor, meses: visao.plano?.mesesDeDoacao, membro: nomeMembro,
+      nome: doador.nome, valor: visao.valorMensal ?? principal?.valor, meses: visao.plano?.mesesDeDoacao, membro: nomeMembro,
       brinde: visao.brinde?.item, tempo: (visao.marco?.checkpoint ?? visao.plano?.atual)?.nome,
       saudacao: saudacaoDaHora(new Date().getHours()),
       apelido,
@@ -148,8 +150,13 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
   const [historico, setHistorico] = useState<ContatoRegistrado[]>([]);
   // Celular e Telefone da Trackmob; se forem o mesmo número, aparece um só.
   const numeros = numerosDoDoador(doador);
-  // Perfil do doador ou histórico de contatos (editável).
-  const [aba, setAba] = useState<'perfil' | 'contatos'>('perfil');
+  // Abre em "Enviar mensagem" quando há algo a fazer (marco, atraso, aniversário, retorno); senão em "Dados".
+  const [aba, setAba] = useState<Aba>(() => {
+    const aniv = diasAteAniversario(doador.nascimento_dia ?? null, doador.nascimento_mes ?? null, hoje) ?? 99;
+    const acao = !!visao.marco || visao.situacao.startsWith('atraso') || aniv <= 6 || visao.rel?.status_conversa === 'nova_mensagem';
+    return acao ? 'mensagem' : 'dados';
+  });
+  const [registrando, setRegistrando] = useState(false);
   const [editando, setEditando] = useState<{ id: string; canal: string; motivo: string; resultado: string; nota: string; data: string } | null>(null);
   const [apagando, setApagando] = useState<string | null>(null);
   const [obsRecuperacao, setObsRecuperacao] = useState('');
@@ -224,7 +231,7 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
       doador_id: doador.id, canal: 'whatsapp', motivo: motivoDoModelo(chaveModelo), modelo: chaveModelo, versao: temVersoes ? versao : null,
       nota: partes.map((p) => p.texto).join('\n\n').slice(0, 500),
     });
-    resultado(error, 'Contato por WhatsApp registrado. Envie as próximas partes em ordem.');
+    resultado(error, 'Registrado no histórico.');
     carregarHistorico();
   }
 
@@ -274,7 +281,10 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
       resultado: registro.resultado || null, nota: registro.nota || null,
     });
     resultado(error, 'Contato registrado.');
-    if (!error) setRegistro({ ...registro, resultado: '', nota: '' });
+    if (!error) {
+      setRegistro({ ...registro, resultado: '', nota: '' });
+      setRegistrando(false);
+    }
     carregarHistorico();
   }
 
@@ -328,8 +338,8 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
     setRel((r) => ({ ...r, status_conversa: 'resolvido', proximo_contato: '' }));
     setObsRecuperacao('');
     resultado(null, tipo === 'desistiu'
-      ? 'Marcado: pediu para parar de doar. Saiu das pendências e do plano. Lembre de cancelar a doação na Trackmob.'
-      : 'Marcado como recuperado: saiu das pendências e entrou na conta de recuperados.');
+      ? 'Marcado: pediu para parar. Cancele a doação na Trackmob.'
+      : 'Marcado como recuperado.');
   }
 
   async function salvarValores() {
@@ -337,7 +347,7 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
     const { error } = await supabase().from('recuperacoes').update({
       valor_anterior: valorEmReais(editandoValor.anterior), valor_mensal: valorEmReais(editandoValor.novo),
     }).eq('id', visao.recuperado.id);
-    resultado(error, 'Valores da recuperação corrigidos.');
+    resultado(error, 'Valores corrigidos.');
     if (!error) setEditandoValor(null);
   }
 
@@ -364,7 +374,7 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
     const { error } = await sb.from('mesma_pessoa').upsert({ doador_id: outroId, principal_id: doador.id });
     setBuscaVinculo(null);
     setAchados([]);
-    resultado(error, 'Cadastros vinculados: as doações e os contatos dos dois aparecem juntos, e o plano conta da doação mais antiga.');
+    resultado(error, 'Cadastros vinculados.');
   }
 
   async function desvincular(outroId: string) {
@@ -394,6 +404,17 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
   const ultimaPagaNasCobrancas =
     visao.cobrancas.filter((c) => c.doacao_id === principal?.id && c.pago_em).map((c) => c.pago_em!).sort().at(-1) ?? null;
   const aceites = CANAIS.filter(([, , campo]) => campo).map(([, nome, campo]) => ({ nome, sim: doador[campo!] === true }));
+  const valorMensal = visao.valorMensal ?? principal?.valor ?? null;
+  const emAtraso = visao.situacao.startsWith('atraso');
+  const dataMarco = visao.marco
+    ? visao.marco.dias < 0 ? `atrasado ${-visao.marco.dias} ${visao.marco.dias === -1 ? 'dia' : 'dias'}` : visao.marco.dias === 0 ? 'hoje' : formatarData(visao.marco.data)
+    : null;
+  const aniversario = doador.nascimento_dia && doador.nascimento_mes
+    ? `${String(doador.nascimento_dia).padStart(2, '0')}/${String(doador.nascimento_mes).padStart(2, '0')}`
+    : null;
+  const pausa = visao.primeiraDoacao && visao.inicio && visao.primeiraDoacao < visao.inicio ? visao.primeiraDoacao : null;
+
+  const ABAS: [Aba, string][] = [['dados', 'Dados'], ['mensagem', 'Enviar mensagem'], ['historico', 'Histórico'], ['acompanhamento', 'Acompanhamento']];
 
   return (
     <dialog ref={ref} className="ficha" onClose={aoFechar} aria-labelledby="ficha-titulo">
@@ -402,18 +423,18 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
           <h2 id="ficha-titulo">{doador.nome ?? 'Doador sem nome'}</h2>
           <div className="linha pequeno">
             <span className={`etiqueta ${visao.situacao}`}>{NOME_SITUACAO[visao.situacao]}</span>
-            {principal && <span>{formatarReais(principal.valor)} · {principal.frequencia ?? '—'} · {principal.meio_pagamento ?? '—'}</span>}
+            {principal && (
+              <span>
+                {formatarReais(valorMensal)}{visao.mensais.length > 1 ? `/mês · ${visao.mensais.length} doações` : ` · ${principal.frequencia ?? '—'}`} · {principal.meio_pagamento ?? '—'}
+              </span>
+            )}
+            {visao.marco && <span>· {visao.marco.checkpoint.nome} {dataMarco}</span>}
           </div>
         </div>
         <div className="linha" style={{ gap: 8 }}>
           {visao.marco && (
-            <button
-              type="button"
-              className="botao secundario"
-              style={{ color: '#fff', borderColor: '#fff' }}
-              onClick={dispensarMarco}
-              title={`Tira o lembrete de “${visao.marco.checkpoint.nome}” da fileira de checkpoints sem registrar contato`}
-            >
+            <button type="button" className="botao secundario" style={{ color: '#fff', borderColor: '#fff' }} onClick={dispensarMarco}
+              title={`Tira o lembrete de “${visao.marco.checkpoint.nome}” sem registrar contato`}>
               Dispensar
             </button>
           )}
@@ -424,163 +445,128 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
       </div>
 
       <div className="abas-ficha" role="tablist" aria-label="Seções da ficha">
-        <button type="button" role="tab" aria-selected={aba === 'perfil'} onClick={() => setAba('perfil')}>Perfil</button>
-        <button type="button" role="tab" aria-selected={aba === 'contatos'} onClick={() => setAba('contatos')}>
-          Histórico de contatos<span className="conta">{historico.length}</span>
-        </button>
+        {ABAS.map(([a, nome]) => (
+          <button key={a} type="button" role="tab" aria-selected={aba === a} onClick={() => setAba(a)}>
+            {nome}{a === 'historico' && <span className="conta">{historico.length}</span>}
+          </button>
+        ))}
       </div>
 
       <div className="ficha-corpo">
         {aviso && <p className={`aviso ${aviso.tipo}`} role="status">{aviso.texto}</p>}
 
-        {aba === 'perfil' && <>
-
-        {visao.situacao.startsWith('atraso') && (
-          <p className="aviso" role="note">
-            <strong>Antes de cobrar, confira na Trackmob se a doação já foi paga.</strong>{' '}
-            Os dados de pagamento são da importação de {dadosDe ? formatarData(dadosDe) : 'data desconhecida'}
-            {visao.atrasoDesde ? `; em aberto desde ${formatarData(visao.atrasoDesde)}` : ''}. Quem voltou a pagar depois de uma falha não aparece como atrasado.
-          </p>
-        )}
-
-        {(podeRecuperar || podeDesistir || visao.recuperado) && (
-          <section className="cartao pilha" style={{ gap: 8, borderColor: visao.recuperado ? (desistiu(visao.recuperado) ? '#8E9CA3' : '#3FA66B') : undefined }}>
-            <strong>{podeRecuperar || (visao.recuperado && !desistiu(visao.recuperado)) ? 'Recuperação' : 'Doação mensal'}</strong>
-            {desistiu(visao.recuperado) ? (
-              <div className="linha" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                <span>
-                  ✕ Pediu para parar de doar em {formatarData(visao.recuperado!.recuperado_em)}
-                  {visao.recuperado!.observacao ? ` · ${visao.recuperado!.observacao}` : ''}. Fora das pendências e do plano de doadores.
-                  {visao.situacao !== 'cancelado' ? ' Se ainda não fez, cancele a doação na Trackmob para não seguir cobrando.' : ''}
-                </span>
-                <button type="button" className="botao-link" onClick={desfazerRecuperado}>Desfazer</button>
-              </div>
-            ) : visao.recuperado ? (
-              <div className="linha" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                <span>
-                  ✓ Recuperado em {formatarData(visao.recuperado.recuperado_em)}
-                  {visao.recuperado.valor_anterior != null && visao.recuperado.valor_mensal != null && Number(visao.recuperado.valor_anterior) !== Number(visao.recuperado.valor_mensal)
-                    ? ` · ${formatarReais(visao.recuperado.valor_anterior)} → ${formatarReais(visao.recuperado.valor_mensal)} por mês`
-                    : visao.recuperado.valor_mensal != null ? ` · ${formatarReais(visao.recuperado.valor_mensal)} por mês` : ''}
-                  {visao.recuperado.observacao ? ` · ${visao.recuperado.observacao}` : ''}. Fora das pendências de cobrança
-                  {visao.situacao.startsWith('atraso') ? ' até a próxima importação confirmar o pagamento' : ''}.
-                </span>
-                <button type="button" className="botao-link" onClick={() => setEditandoValor({
-                  anterior: String(visao.recuperado!.valor_anterior ?? principal?.valor ?? ''), novo: String(visao.recuperado!.valor_mensal ?? ''),
-                })}>Corrigir valor</button>
-                <button type="button" className="botao-link" onClick={desfazerRecuperado}>Desfazer</button>
-                {editandoValor && (
-                  <div className="linha" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', width: '100%' }}>
-                    <label className="campo">Valor de antes (R$)<input inputMode="decimal" value={editandoValor.anterior} onChange={(e) => setEditandoValor({ ...editandoValor, anterior: e.target.value })} style={{ width: 120 }} /></label>
-                    <label className="campo">Valor agora (R$)<input inputMode="decimal" value={editandoValor.novo} onChange={(e) => setEditandoValor({ ...editandoValor, novo: e.target.value })} style={{ width: 120 }} /></label>
-                    <button type="button" className="botao pequeno" onClick={salvarValores}>Salvar</button>
-                    <button type="button" className="botao secundario pequeno" onClick={() => setEditandoValor(null)}>Cancelar</button>
-                  </div>
+        {aba === 'dados' && <>
+          <section className="grade-2" style={{ alignItems: 'start' }}>
+            <div className="cartao pilha" style={{ gap: 10, margin: 0 }}>
+              <h3>Doação</h3>
+              <dl className="dados">
+                {visao.situacao === 'sem_doacao' ? (
+                  <><dt>Cadastro</dt><dd>{formatarData(doador.cadastrado_em ?? null)} · sem doação concluída</dd></>
+                ) : (
+                  <><dt>{visao.inicio ? 'Mensal desde' : 'Desde'}</dt><dd>{formatarData(visao.inicio ?? principal?.criada_em ?? null)}</dd></>
                 )}
+                {pausa && <><dt>Primeira doação</dt><dd>{formatarData(pausa)}</dd></>}
+                {visao.mensais.length > 1 && (
+                  <><dt>Doações ativas</dt><dd>{visao.mensais.map((d) => <div key={d.id}>{formatarReais(d.valor)} desde {formatarData(d.criada_em)}</div>)}</dd></>
+                )}
+                {visao.situacao !== 'sem_doacao' && <><dt>Última paga</dt><dd>{formatarData(principal?.ultima_cobranca_paga ?? ultimaPagaNasCobrancas)}</dd></>}
+                {visao.atrasoDesde && <><dt>Em aberto desde</dt><dd>{formatarData(visao.atrasoDesde)}</dd></>}
+                {visao.falha && <><dt>Falha</dt><dd>{visao.falha.mensagem ?? 'não informada'}</dd></>}
+                {principal?.campanha && <><dt>Campanha</dt><dd>{principal.campanha}</dd></>}
+              </dl>
+            </div>
+            <div className="cartao pilha" style={{ gap: 10, margin: 0 }}>
+              <h3>Plano</h3>
+              <dl className="dados">
+                {visao.plano ? <>
+                  <dt>Etapa</dt><dd>{visao.plano.atual?.nome ?? 'Antes das boas-vindas'}</dd>
+                  <dt>Próximo</dt><dd>{visao.plano.proximo.nome} em {formatarData(visao.plano.dataProximo)}</dd>
+                  {visao.marco && <><dt>Lembrete</dt><dd><strong>{visao.marco.checkpoint.nome}</strong> · {dataMarco}</dd></>}
+                </> : <><dt>Etapa</dt><dd>{visao.situacao === 'pontual' ? 'Trilha dos pontuais' : 'Fora do plano'}</dd></>}
+                {aniversario && <><dt>Aniversário</dt><dd>{aniversario}</dd></>}
+              </dl>
+            </div>
+          </section>
+
+          <section className="cartao pilha" style={{ gap: 10 }}>
+            <h3>Contato</h3>
+            <dl className="dados">
+              {numeros.length === 0 && <><dt>Celular</dt><dd className="suave">não informado</dd></>}
+              {numeros.map((n) => (
+                <span key={n.rotulo} style={{ display: 'contents' }}>
+                  <dt>{numeros.length > 1 ? n.rotulo : 'Celular'}</dt>
+                  <dd className="linha" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    {formatarCelular(n.numero)}
+                    <button type="button" className="botao-link" onClick={() => copiarNumero(n.numero, n.rotulo)}>Copiar</button>
+                    {numeros.length > 1 && n.numero === numeroWhats && <span className="suave">· WhatsApp</span>}
+                  </dd>
+                </span>
+              ))}
+              {doador.email && <><dt>E-mail</dt><dd>{doador.email}</dd></>}
+              <dt>Aceita</dt><dd>{aceites.filter((a) => a.sim).map((a) => a.nome).join(', ') || 'nenhum canal'}</dd>
+              <dt>Endereço</dt><dd>{doador.tem_endereco === true ? 'fornecido na Trackmob' : doador.tem_endereco === false ? 'não fornecido' : '—'}</dd>
+              <dt>Do ITA</dt>
+              <dd className="linha" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <input type="checkbox" aria-label="Do ITA" checked={ita.iteano} onChange={(e) => salvarIta({ ...ita, iteano: e.target.checked })} />
+                {ita.iteano && <>
+                  <input aria-label="Turma do ITA" placeholder="Turma" value={ita.turma_ita} style={{ width: 90 }}
+                    onChange={(e) => setIta({ ...ita, turma_ita: e.target.value })} onBlur={() => salvarIta(ita)} />
+                  <input aria-label="Apelido no ITA" placeholder="Apelido" value={ita.apelido_ita} style={{ width: 140 }}
+                    onChange={(e) => setIta({ ...ita, apelido_ita: e.target.value })} onBlur={() => salvarIta(ita)} />
+                </>}
+              </dd>
+            </dl>
+            <div><button type="button" className="botao secundario pequeno" onClick={baixarContato}>Baixar contato</button></div>
+          </section>
+
+          <section className="pilha" style={{ gap: 6 }}>
+            {visao.vinculados.map((v) => (
+              <div key={v.id} className="linha pequeno" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span className="suave">Mesma pessoa:</span>
+                <span>{v.nome ?? 'Sem nome'}{v.email ? ` · ${v.email}` : ''}{v.cadastrado_em ? ` · ${formatarData(v.cadastrado_em)}` : ''}</span>
+                <button type="button" className="botao-link" onClick={() => desvincular(v.id)}>Desvincular</button>
+              </div>
+            ))}
+            {buscaVinculo === null ? (
+              <div>
+                <button type="button" className="botao-link pequeno" onClick={() => setBuscaVinculo('')}
+                  title="Junta doações e contatos de outro cadastro da mesma pessoa na Trackmob; o plano conta da doação mais antiga">
+                  Vincular outro cadastro desta pessoa
+                </button>
               </div>
             ) : (
-              <>
-                <span className="pequeno suave">
-                  {!podeRecuperar
-                    ? 'Se o doador pedir para parar de doar, marque aqui: ele sai do plano de doadores e das fileiras.'
-                    : pagouDepois
-                    ? `Voltou a pagar depois da cobrança de ${formatarData(visao.ultimaCobranca!.slice(0, 10))}. Confirme para contar como recuperado.`
-                    : 'Quando a abordagem terminar e o doador voltar a doar, marque aqui: ele sai das fileiras de atraso e entra na conta de recuperados.'}
-                </span>
-                <div className="linha" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-                  <input aria-label="Observação" placeholder={podeRecuperar ? 'Observação (opcional): ex.: atualizou o cartão' : 'Motivo (opcional)'} value={obsRecuperacao}
-                    onChange={(e) => setObsRecuperacao(e.target.value)} style={{ flex: 1, minWidth: 220 }} />
-                  {podeRecuperar && (
-                    <label className="campo" title="Se voltou com outro valor, coloque o novo">
-                      Valor mensal ao voltar (R$)
-                      <input inputMode="decimal" value={valorNovo} onChange={(e) => setValorNovo(e.target.value)} style={{ width: 130 }} />
-                    </label>
-                  )}
-                  {podeRecuperar && <button type="button" className="botao" onClick={() => marcarRecuperado('recuperado')}>Voltou a doar: marcar como recuperado</button>}
-                  <button type="button" className="botao secundario" onClick={() => marcarRecuperado('desistiu')}>Pediu para parar de doar</button>
+              <div className="cartao pilha" style={{ gap: 6 }}>
+                <div className="linha" style={{ gap: 8 }}>
+                  <input autoFocus aria-label="Buscar outro cadastro" placeholder="Nome ou e-mail do outro cadastro" value={buscaVinculo}
+                    onChange={(e) => buscarCadastros(e.target.value)} style={{ flex: 1 }} />
+                  <button type="button" className="botao secundario pequeno" onClick={() => { setBuscaVinculo(null); setAchados([]); }}>Cancelar</button>
                 </div>
-              </>
+                {achados.map((d) => (
+                  <div key={d.id} className="linha" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <span className="pequeno">{d.nome ?? 'Sem nome'}{d.email ? ` · ${d.email}` : ''}{d.cadastrado_em ? ` · ${formatarData(d.cadastrado_em)}` : ''}</span>
+                    <button type="button" className="botao pequeno" onClick={() => vincular(d.id)}>É a mesma pessoa</button>
+                  </div>
+                ))}
+                {buscaVinculo.trim().length >= 3 && achados.length === 0 && <span className="pequeno suave">Nenhum outro cadastro.</span>}
+              </div>
             )}
           </section>
-        )}
+        </>}
 
-        {visao.situacao === 'sem_doacao' && (
-          <p className="aviso" role="note">
-            Sem doação concluída: a pessoa se cadastrou na página de doação mas não concluiu (ou deixou um Pix ou boleto sem pagar).
-            Não entra no plano de doadores nem nos aniversariantes; aparece em “Cadastros para converter” se aceitou contato.
-            Quando não for mais convidar, marque “Resolvido” no acompanhamento.
-          </p>
-        )}
-
-        <section className="grade-2 pequeno">
-          <div className="cartao pilha" style={{ gap: 6 }}>
-            <strong>Doação</strong>
-            <span>Desde {formatarData(principal?.criada_em ?? null)}</span>
-            <span>Última cobrança paga: {formatarData(principal?.ultima_cobranca_paga ?? ultimaPagaNasCobrancas)}</span>
-            {visao.falha && <span>Motivo da falha: {visao.falha.mensagem ?? 'não informado'}</span>}
-            {principal?.campanha && <span>Campanha: {principal.campanha}</span>}
-            {doador.nascimento_dia && doador.nascimento_mes && (
-              <span>Aniversário: {String(doador.nascimento_dia).padStart(2, '0')}/{String(doador.nascimento_mes).padStart(2, '0')}</span>
-            )}
-          </div>
-          <div className="cartao pilha" style={{ gap: 6 }}>
-            <strong>Plano de doadores</strong>
-            {visao.plano ? (
-              <>
-                <span>Etapa: {visao.plano.atual?.nome ?? 'Antes das boas-vindas'}</span>
-                <span>Próximo: {visao.plano.proximo.nome} em {formatarData(visao.plano.dataProximo)}</span>
-                {visao.marco && (
-                  <span className="linha" style={{ gap: 8, flexWrap: 'wrap' }}>
-                    <span>
-                      Lembrete: <strong>{visao.marco.checkpoint.nome}</strong>{' '}
-                      {visao.marco.dias < 0 ? `atrasado há ${-visao.marco.dias} ${visao.marco.dias === -1 ? 'dia' : 'dias'}` : visao.marco.dias === 0 ? 'hoje' : `em ${formatarData(visao.marco.data)}`}
-                    </span>
-                  </span>
-                )}
-              </>
-            ) : (
-              <span className="suave">{visao.situacao === 'pontual' ? 'Trilha dos pontuais' : 'Fora do plano'}</span>
-            )}
-            {numeros.length === 0 && <span>Celular / telefone: <span className="suave">não informado</span></span>}
-            {numeros.map((n) => (
-              <span key={n.rotulo} className="linha" style={{ gap: 8, flexWrap: 'wrap' }}>
-                <span>{numeros.length > 1 ? n.rotulo : 'Celular / telefone'}: {formatarCelular(n.numero)}</span>
-                <button type="button" className="botao secundario pequeno" onClick={() => copiarNumero(n.numero, n.rotulo)}>Copiar</button>
-                {numeros.length > 1 && n.numero === numeroWhats && <span className="suave pequeno">(usado no WhatsApp)</span>}
-              </span>
-            ))}
-            {numeros.length > 0 && !doador.aceita_whatsapp && <span className="suave pequeno">Não aceitou WhatsApp.</span>}
-            <span className="suave">Aceita: {aceites.filter((a) => a.sim).map((a) => a.nome).join(', ') || 'nenhum canal'}</span>
-            <span className="linha" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              <label className="linha" style={{ gap: 6, alignItems: 'center' }}>
-                <input type="checkbox" checked={ita.iteano} onChange={(e) => salvarIta({ ...ita, iteano: e.target.checked })} />
-                Do ITA
-              </label>
-              {ita.iteano && (
-                <>
-                  <input aria-label="Turma do ITA" placeholder="Turma (ex.: T25)" value={ita.turma_ita} style={{ width: 120 }}
-                    onChange={(e) => setIta({ ...ita, turma_ita: e.target.value })} onBlur={() => salvarIta(ita)} />
-                  <input aria-label="Apelido no ITA" placeholder="Apelido" value={ita.apelido_ita} style={{ width: 160 }}
-                    onChange={(e) => setIta({ ...ita, apelido_ita: e.target.value })} onBlur={() => salvarIta(ita)} />
-                </>
-              )}
-            </span>
-            <span className="suave">
-              {doador.tem_endereco === true ? 'Endereço fornecido' : doador.tem_endereco === false ? 'Sem endereço' : 'Endereço: importe o relatório de doadores'}
-            </span>
-          </div>
-        </section>
-
-        <section className="pilha">
-          <h3>Mensagem</h3>
-          <label className="campo">
-            Modelo
-            <select value={chaveModelo} onChange={(e) => trocarMensagem({ chave: e.target.value })}>
-              {modelos.map((m) => <option key={m.chave} value={m.chave}>{m.titulo}</option>)}
-            </select>
-          </label>
-          {temVersoes && (
-            <div className="linha" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        {aba === 'mensagem' && <>
+          {emAtraso && (
+            <p className="aviso pequeno" role="note" style={{ margin: 0 }}>
+              {dadosDe ? `Pagamentos de ${formatarData(dadosDe)}: confira` : 'Confira'} na Trackmob se já pagou antes de cobrar.
+            </p>
+          )}
+          <div className="linha" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            <label className="campo" style={{ flex: 1, minWidth: 200 }}>
+              Modelo
+              <select value={chaveModelo} onChange={(e) => trocarMensagem({ chave: e.target.value })}>
+                {modelos.map((m) => <option key={m.chave} value={m.chave}>{m.titulo}</option>)}
+              </select>
+            </label>
+            {temVersoes && (
               <label className="campo">
                 Versão
                 <select value={versao} onChange={(e) => trocarMensagem({ versao: Number(e.target.value) as Versao })}>
@@ -590,7 +576,9 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
                   })}
                 </select>
               </label>
-              {pedeTratamento && <div className="campo">
+            )}
+            {pedeTratamento && (
+              <div className="campo">
                 Tratamento
                 <div className="linha" style={{ gap: 6 }} role="group" aria-label="Tratamento">
                   {TRATAMENTOS.map(([t, nome]) => (
@@ -599,13 +587,18 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
                     </button>
                   ))}
                 </div>
-              </div>}
+              </div>
+            )}
+          </div>
+          {(pedeTratamento && !tratamento) || !numeroWhats || !doador.aceita_whatsapp ? (
+            <div className="linha pequeno" style={{ gap: 8, flexWrap: 'wrap' }}>
+              {pedeTratamento && !tratamento && <span className="selo-mini" style={{ '--cor-selo': '#F9B341' } as React.CSSProperties}>Escolha o tratamento</span>}
+              {!linkWhatsApp(numeroWhats, 'x') && <span className="selo-mini" style={{ '--cor-selo': '#C0564A' } as React.CSSProperties}>Sem celular válido</span>}
+              {linkWhatsApp(numeroWhats, 'x') && !doador.aceita_whatsapp && (
+                <span className="selo-mini" style={{ '--cor-selo': '#F9B341' } as React.CSSProperties} title="Envio liberado pela diretoria executiva">Não marcou que aceita WhatsApp</span>
+              )}
             </div>
-          )}
-          {pedeTratamento && !tratamento && <p className="aviso pequeno">Escolha masculino ou feminino para liberar o envio (fica salvo para os próximos contatos).</p>}
-          <p className="suave pequeno" style={{ margin: 0 }}>
-            Envie uma parte de cada vez, na ordem. Cada botão abre a conversa com o texto daquela parte; edite à vontade antes.
-          </p>
+          ) : null}
           <ol className="partes-msg">
             {partes.map((p, i) => (
               <li key={`${chaveModelo}-${i}`} className={enviadas[i] ? 'enviada' : i === proxima ? 'proxima' : undefined}>
@@ -628,124 +621,165 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
               </li>
             ))}
           </ol>
-          <div className="linha">
-            <button type="button" className="botao secundario" onClick={baixarContato}>Baixar contato</button>
-          </div>
-          {!doador.aceita_whatsapp && podeWhatsApp && <p className="aviso pequeno">Este doador não marcou que aceita WhatsApp. O envio está liberado pela diretoria; use com cuidado.</p>}
-          {!podeWhatsApp && <p className="suave pequeno">Celular ausente ou inválido.</p>}
-        </section>
-
-        <section className="pilha">
-          <h3>Acompanhamento</h3>
-          <div className="grade-2">
-            <label className="campo">
-              Situação da conversa
-              <select value={rel.status_conversa} onChange={(e) => setRel({ ...rel, status_conversa: e.target.value })}>
-                {STATUS_CONVERSA.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
-              </select>
-            </label>
-            <label className="campo">
-              Próximo contato
-              <input type="date" value={rel.proximo_contato} onChange={(e) => setRel({ ...rel, proximo_contato: e.target.value })} />
-            </label>
-          </div>
-          <label className="campo">
-            Anotações
-            <textarea value={rel.anotacoes} onChange={(e) => setRel({ ...rel, anotacoes: e.target.value })} />
-          </label>
-          <button type="button" className="botao" style={{ alignSelf: 'flex-start' }} onClick={salvarRelacionamento}>Salvar acompanhamento</button>
-        </section>
-
-        {visao.brindeDevido && (
-          <section className="pilha">
-            <h3>Brinde: {visao.brindeDevido.nome}</h3>
-            <label className="campo">
-              Status
-              <select value={visao.brinde?.status ?? 'pendente'} onChange={(e) => salvarBrinde(e.target.value)}>
-                {STATUS_BRINDE.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
-              </select>
-            </label>
-            {!doador.aceita_cartas && <p className="suave pequeno">Não aceitou cartas: não enviar brinde pelo correio.</p>}
-            {doador.aceita_cartas && (
-              <p className="suave pequeno">
-                {doador.tem_endereco ? 'Endereço fornecido na Trackmob: consulte lá para o envio.' : 'Sem endereço na Trackmob: combine a entrega com o doador.'}
-              </p>
-            )}
-          </section>
-        )}
-
-        {visao.situacao === 'pontual' && (
-          <section className="pilha">
-            <h3>Trilha dos pontuais {visao.valorAlto && <span className="etiqueta atraso_1">Valor alto: contato pessoal</span>}</h3>
-            <div className="linha">
-              <label className="campo" style={{ flex: 1 }}>
-                Status
-                <select value={visao.pontual?.status ?? 'agradecido'} onChange={(e) => salvarPontual(e.target.value)}>
-                  {STATUS_PONTUAL.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
-                </select>
-              </label>
-              <button type="button" className="botao secundario" style={{ alignSelf: 'flex-end' }} onClick={() => salvarPontual('convidado', true)}>
-                Registrar convite ({visao.pontual?.convites ?? 0})
-              </button>
-            </div>
-          </section>
-        )}
-
-        <section className="cartao pilha" style={{ gap: 8 }}>
-          <strong>Mesma pessoa em outro cadastro</strong>
-          {visao.vinculados.length === 0 && buscaVinculo === null && (
-            <span className="pequeno suave">
-              Se esta pessoa tem outro cadastro na Trackmob (outro nome, e-mail ou doação), vincule aqui: as doações e os contatos aparecem juntos e o plano conta da doação mais antiga.
-            </span>
-          )}
-          {visao.vinculados.map((v) => (
-            <div key={v.id} className="linha" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              <span>
-                {v.nome ?? 'Sem nome'}{v.email ? ` · ${v.email}` : ''}{v.cadastrado_em ? ` · cadastro de ${formatarData(v.cadastrado_em)}` : ''}
-                {numerosDoDoador(v).map((n) => ` · ${formatarCelular(n.numero)}`).join('')}
-              </span>
-              <button type="button" className="botao-link" onClick={() => desvincular(v.id)}>Desvincular</button>
-            </div>
-          ))}
-          {buscaVinculo === null ? (
-            <div><button type="button" className="botao secundario pequeno" onClick={() => setBuscaVinculo('')}>Vincular outro cadastro desta pessoa</button></div>
-          ) : (
-            <div className="pilha" style={{ gap: 6 }}>
-              <div className="linha" style={{ gap: 8 }}>
-                <input autoFocus aria-label="Buscar outro cadastro" placeholder="Nome ou e-mail do outro cadastro (mín. 3 letras)" value={buscaVinculo}
-                  onChange={(e) => buscarCadastros(e.target.value)} style={{ flex: 1 }} />
-                <button type="button" className="botao secundario pequeno" onClick={() => { setBuscaVinculo(null); setAchados([]); }}>Cancelar</button>
-              </div>
-              {achados.map((d) => (
-                <div key={d.id} className="linha" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <span className="pequeno">{d.nome ?? 'Sem nome'}{d.email ? ` · ${d.email}` : ''}{d.cadastrado_em ? ` · cadastro de ${formatarData(d.cadastrado_em)}` : ''}</span>
-                  <button type="button" className="botao pequeno" onClick={() => vincular(d.id)}>É a mesma pessoa</button>
-                </div>
-              ))}
-              {buscaVinculo.trim().length >= 3 && achados.length === 0 && <span className="pequeno suave">Nenhum outro cadastro encontrado.</span>}
-            </div>
-          )}
-        </section>
-
         </>}
 
-        {aba === 'contatos' && <>
-        <section className="pilha">
-          <h3>Contatos registrados</h3>
-          <p className="pequeno suave" style={{ margin: 0 }}>Corrija ou exclua registros errados (ex.: clique repetido no WhatsApp). Só quem registrou, ou a diretoria, pode alterar.</p>
-          {historico.length > 0 && (
+        {aba === 'acompanhamento' && <>
+          {(podeRecuperar || podeDesistir || visao.recuperado) && (
+            <section className="cartao pilha" style={{ gap: 10, borderColor: visao.recuperado ? (desistiu(visao.recuperado) ? '#8E9CA3' : '#3FA66B') : undefined }}>
+              <h3>{podeRecuperar || (visao.recuperado && !desistiu(visao.recuperado)) ? 'Recuperação' : 'Doação mensal'}</h3>
+              {desistiu(visao.recuperado) ? (
+                <div className="linha" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span>
+                    ✕ Pediu para parar em {formatarData(visao.recuperado!.recuperado_em)}
+                    {visao.recuperado!.observacao ? ` · ${visao.recuperado!.observacao}` : ''}
+                  </span>
+                  {visao.situacao !== 'cancelado' && <span className="selo-mini" style={{ '--cor-selo': '#F9B341' } as React.CSSProperties}>Cancelar na Trackmob</span>}
+                  <button type="button" className="botao-link" onClick={desfazerRecuperado}>Desfazer</button>
+                </div>
+              ) : visao.recuperado ? (
+                <div className="linha" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span>
+                    ✓ Recuperado em {formatarData(visao.recuperado.recuperado_em)}
+                    {visao.recuperado.valor_anterior != null && visao.recuperado.valor_mensal != null && Number(visao.recuperado.valor_anterior) !== Number(visao.recuperado.valor_mensal)
+                      ? ` · ${formatarReais(visao.recuperado.valor_anterior)} → ${formatarReais(visao.recuperado.valor_mensal)}/mês`
+                      : visao.recuperado.valor_mensal != null ? ` · ${formatarReais(visao.recuperado.valor_mensal)}/mês` : ''}
+                    {visao.recuperado.observacao ? ` · ${visao.recuperado.observacao}` : ''}
+                  </span>
+                  {emAtraso && <span className="selo-mini" title="Sai do atraso na próxima importação de cobranças">Aguardando importação</span>}
+                  <button type="button" className="botao-link" onClick={() => setEditandoValor({
+                    anterior: String(visao.recuperado!.valor_anterior ?? principal?.valor ?? ''), novo: String(visao.recuperado!.valor_mensal ?? ''),
+                  })}>Corrigir valor</button>
+                  <button type="button" className="botao-link" onClick={desfazerRecuperado}>Desfazer</button>
+                  {editandoValor && (
+                    <div className="linha" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', width: '100%' }}>
+                      <label className="campo">Antes (R$)<input inputMode="decimal" value={editandoValor.anterior} onChange={(e) => setEditandoValor({ ...editandoValor, anterior: e.target.value })} style={{ width: 110 }} /></label>
+                      <label className="campo">Agora (R$)<input inputMode="decimal" value={editandoValor.novo} onChange={(e) => setEditandoValor({ ...editandoValor, novo: e.target.value })} style={{ width: 110 }} /></label>
+                      <button type="button" className="botao pequeno" onClick={salvarValores}>Salvar</button>
+                      <button type="button" className="botao secundario pequeno" onClick={() => setEditandoValor(null)}>Cancelar</button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {pagouDepois && <span className="pequeno">Voltou a pagar depois da cobrança de {formatarData(visao.ultimaCobranca!.slice(0, 10))}.</span>}
+                  <div className="linha" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                    <label className="campo" style={{ flex: 1, minWidth: 180 }}>
+                      {podeRecuperar ? 'Observação' : 'Motivo'}
+                      <input value={obsRecuperacao} onChange={(e) => setObsRecuperacao(e.target.value)} />
+                    </label>
+                    {podeRecuperar && (
+                      <label className="campo" title="Se voltou com outro valor, coloque o novo">
+                        Valor ao voltar (R$)
+                        <input inputMode="decimal" value={valorNovo} onChange={(e) => setValorNovo(e.target.value)} style={{ width: 110 }} />
+                      </label>
+                    )}
+                    {podeRecuperar && (
+                      <button type="button" className="botao" onClick={() => marcarRecuperado('recuperado')} title="Sai das fileiras de atraso e entra na conta de recuperados">
+                        Voltou a doar
+                      </button>
+                    )}
+                    <button type="button" className="botao secundario" onClick={() => marcarRecuperado('desistiu')} title="Sai do plano e das fileiras">
+                      Pediu para parar
+                    </button>
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+
+          <section className="pilha">
+            <div className="grade-2">
+              <label className="campo">
+                Situação da conversa
+                <select value={rel.status_conversa} onChange={(e) => setRel({ ...rel, status_conversa: e.target.value })}>
+                  {STATUS_CONVERSA.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+                </select>
+              </label>
+              <label className="campo">
+                Próximo contato
+                <input type="date" value={rel.proximo_contato} onChange={(e) => setRel({ ...rel, proximo_contato: e.target.value })} />
+              </label>
+            </div>
+            <label className="campo">
+              Anotações
+              <textarea value={rel.anotacoes} onChange={(e) => setRel({ ...rel, anotacoes: e.target.value })} />
+            </label>
+            <button type="button" className="botao" style={{ alignSelf: 'flex-start' }} onClick={salvarRelacionamento}>Salvar</button>
+          </section>
+
+          {visao.brindeDevido && (
+            <section className="cartao pilha" style={{ gap: 10 }}>
+              <h3>Brinde · {visao.brindeDevido.nome}</h3>
+              <div className="linha" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                <select aria-label="Status do brinde" value={visao.brinde?.status ?? 'pendente'} onChange={(e) => salvarBrinde(e.target.value)}>
+                  {STATUS_BRINDE.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+                </select>
+                <span className="pequeno suave">
+                  {!doador.aceita_cartas ? 'Não aceita cartas' : doador.tem_endereco ? 'Endereço na Trackmob' : 'Sem endereço: combinar entrega'}
+                </span>
+              </div>
+            </section>
+          )}
+
+          {visao.situacao === 'pontual' && (
+            <section className="cartao pilha" style={{ gap: 10 }}>
+              <h3>Trilha dos pontuais {visao.valorAlto && <span className="etiqueta atraso_1">Valor alto</span>}</h3>
+              <div className="linha" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                <select aria-label="Status na trilha" value={visao.pontual?.status ?? 'agradecido'} onChange={(e) => salvarPontual(e.target.value)}>
+                  {STATUS_PONTUAL.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+                </select>
+                <button type="button" className="botao secundario pequeno" onClick={() => salvarPontual('convidado', true)}>
+                  Registrar convite ({visao.pontual?.convites ?? 0})
+                </button>
+              </div>
+            </section>
+          )}
+        </>}
+
+        {aba === 'historico' && <>
+          {registrando ? (
+            <section className="cartao pilha" style={{ gap: 10 }}>
+              <div className="grade-2">
+                <label className="campo">
+                  Canal
+                  <select value={registro.canal} onChange={(e) => setRegistro({ ...registro, canal: e.target.value })}>
+                    {CANAIS.map(([v, n, campo]) => (
+                      <option key={v} value={v}>{n}{campo && doador[campo] !== true ? ' (não aceitou)' : ''}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="campo">
+                  Tipo
+                  <select value={registro.motivo} onChange={(e) => setRegistro({ ...registro, motivo: e.target.value as MotivoContato })}>
+                    {MOTIVOS_CONTATO.map((m) => <option key={m.valor} value={m.valor}>{m.rotulo}</option>)}
+                  </select>
+                </label>
+              </div>
+              <label className="campo">
+                Resultado
+                <input value={registro.resultado} onChange={(e) => setRegistro({ ...registro, resultado: e.target.value })} placeholder="Ex.: vai atualizar o cartão" />
+              </label>
+              <label className="campo">
+                Nota
+                <textarea value={registro.nota} onChange={(e) => setRegistro({ ...registro, nota: e.target.value })} />
+              </label>
+              <div className="linha" style={{ gap: 8 }}>
+                <button type="button" className="botao pequeno" onClick={registrarContato}>Registrar</button>
+                <button type="button" className="botao secundario pequeno" onClick={() => setRegistrando(false)}>Cancelar</button>
+              </div>
+            </section>
+          ) : (
+            <div><button type="button" className="botao secundario pequeno" onClick={() => setRegistrando(true)}>+ Registrar contato</button></div>
+          )}
+
+          {historico.length > 1 && (
             <div className="chips" role="group" aria-label="Filtrar por tipo de contato">
               <button type="button" className={`chip-filtro${filtro === 'todos' ? ' ativo' : ''}`} onClick={() => setFiltro('todos')}>
                 Todos ({historico.length})
               </button>
               {MOTIVOS_CONTATO.filter((m) => historico.some((h) => h.motivo === m.valor)).map((m) => (
-                <button
-                  key={m.valor}
-                  type="button"
-                  className={`chip-filtro${filtro === m.valor ? ' ativo' : ''}`}
-                  style={{ '--cor-chip': m.cor } as React.CSSProperties}
-                  onClick={() => setFiltro(m.valor)}
-                >
+                <button key={m.valor} type="button" className={`chip-filtro${filtro === m.valor ? ' ativo' : ''}`}
+                  style={{ '--cor-chip': m.cor } as React.CSSProperties} onClick={() => setFiltro(m.valor)}>
                   {m.rotulo} ({historico.filter((h) => h.motivo === m.valor).length})
                 </button>
               ))}
@@ -764,7 +798,7 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
                       <div className="pilha" style={{ gap: 8 }}>
                         <div className="grade-2">
                           <label className="campo">Data<input type="date" value={editando.data} onChange={(e) => setEditando({ ...editando, data: e.target.value })} /></label>
-                          <label className="campo">Tipo de contato
+                          <label className="campo">Tipo
                             <select value={editando.motivo} onChange={(e) => setEditando({ ...editando, motivo: e.target.value })}>
                               {MOTIVOS_CONTATO.map((x) => <option key={x.valor} value={x.valor}>{x.rotulo}</option>)}
                             </select>
@@ -790,16 +824,16 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
                             <strong>{new Date(h.criado_em).toLocaleDateString('pt-BR')}</strong> · {CANAIS.find(([v]) => v === h.canal)?.[1] ?? h.canal}{modelo ? ` · ${modelo}` : ''}{h.versao ? ` (${rotuloVersao(h.versao as Versao).toLowerCase()})` : ''} · {h.membro}
                             {h.resultado && <> · {h.resultado}</>}
                           </div>
-                          <div className="linha" style={{ gap: 6, flexShrink: 0 }}>
+                          <div className="linha" style={{ gap: 4, flexShrink: 0 }}>
                             {apagando === h.id ? (
                               <>
-                                <button type="button" className="botao pequeno perigo" onClick={() => apagarContato(h.id)}>Confirmar exclusão</button>
+                                <button type="button" className="botao pequeno perigo" onClick={() => apagarContato(h.id)}>Excluir</button>
                                 <button type="button" className="botao secundario pequeno" onClick={() => setApagando(null)}>Cancelar</button>
                               </>
                             ) : (
                               <>
-                                <button type="button" className="botao secundario pequeno" onClick={() => { setApagando(null); setEditando({ id: h.id, canal: h.canal, motivo: h.motivo, resultado: h.resultado ?? '', nota: h.nota ?? '', data: h.criado_em.slice(0, 10) }); }}>Editar</button>
-                                <button type="button" className="botao secundario pequeno" onClick={() => { setEditando(null); setApagando(h.id); }}>Excluir</button>
+                                <button type="button" className="botao-link pequeno" onClick={() => { setApagando(null); setEditando({ id: h.id, canal: h.canal, motivo: h.motivo, resultado: h.resultado ?? '', nota: h.nota ?? '', data: h.criado_em.slice(0, 10) }); }}>Editar</button>
+                                <button type="button" className="botao-link pequeno" onClick={() => { setEditando(null); setApagando(h.id); }}>Excluir</button>
                               </>
                             )}
                           </div>
@@ -812,36 +846,6 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
               })}
             </ul>
           )}
-        </section>
-        <section className="pilha">
-          <h3>Registrar contato</h3>
-          <div className="grade-2">
-            <label className="campo">
-              Canal
-              <select value={registro.canal} onChange={(e) => setRegistro({ ...registro, canal: e.target.value })}>
-                {CANAIS.map(([v, n, campo]) => (
-                  <option key={v} value={v}>{n}{campo && doador[campo] !== true ? ' (não aceitou)' : ''}</option>
-                ))}
-              </select>
-            </label>
-            <label className="campo">
-              Tipo de contato
-              <select value={registro.motivo} onChange={(e) => setRegistro({ ...registro, motivo: e.target.value as MotivoContato })}>
-                {MOTIVOS_CONTATO.map((m) => <option key={m.valor} value={m.valor}>{m.rotulo}</option>)}
-              </select>
-            </label>
-            <label className="campo">
-              Resultado
-              <input value={registro.resultado} onChange={(e) => setRegistro({ ...registro, resultado: e.target.value })} placeholder="Ex.: vai atualizar o cartão" />
-            </label>
-          </div>
-          <label className="campo">
-            Nota
-            <textarea value={registro.nota} onChange={(e) => setRegistro({ ...registro, nota: e.target.value })} />
-          </label>
-          <button type="button" className="botao secundario" style={{ alignSelf: 'flex-start' }} onClick={registrarContato}>Registrar contato</button>
-        </section>
-
         </>}
       </div>
     </dialog>

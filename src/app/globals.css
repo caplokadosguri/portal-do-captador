@@ -468,3 +468,9 @@ table.tabela { width: 100%; border-collapse: collapse; font-size: 14px; }
 .titulo-placar { font-size: 18px; margin: 0; }
 .botao.perigo { background: #C0392B; border-color: #C0392B; color: #fff; }
 .nota-contato { white-space: pre-wrap; margin-top: 4px; font-size: 13px; }
+/* Pares rótulo/valor nas fichas */
+.dados { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: 14px; align-items: baseline; }
+.dados dt { color: var(--tinta-suave); font-size: 13px; }
+.dados dd { margin: 0; }
+.ficha-corpo h3 { margin: 0; }
+details.suave summary { cursor: pointer; margin-bottom: 4px; }

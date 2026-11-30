@@ -104,10 +104,8 @@ export default function DoadoresDoIta() {
     <Tela membro={membro}>
       <main className="pagina pilha pagina-escura" style={{ gap: 16 }}>
         <h1 style={{ fontSize: 28 }}>Doadores do ITA</h1>
-        <p className="suave" style={{ margin: 0 }}>
-          Lê as páginas “Turma de AAAA” da Wikita e compara os nomes com os doadores. Nada da wiki fica guardado:
-          só os doadores que você confirmar viram “Do ITA”, com turma e apelido. “Exato” = mesmo nome completo;
-          “Provável” = mesmo primeiro e último nome (confira antes de marcar: pode ser homônimo).
+        <p className="suave pequeno" style={{ margin: 0 }}>
+          Compara as turmas da Wikita com os doadores. Exato: nome completo igual. Provável: primeiro e último nome (pode ser homônimo).
         </p>
         {aviso && <p className={`aviso ${aviso.tipo}`}>{aviso.texto}</p>}
 

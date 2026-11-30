@@ -82,7 +82,6 @@ export default function Parceiros() {
         titulo={!dados ? 'Carregando parcerias…' : retomar.length ? `${retomar.length} ${retomar.length === 1 ? 'empresa espera' : 'empresas esperam'} retorno` : `${andamento} abordagens em andamento`}
         cor={retomar.length ? '#E5533D' : '#B8692A'}
         meta={dados ? [`${funil.topo} no topo`, `${funil.meio} no meio`, `${funil.fundo} no fundo`, `${funil.pos} no pós-funil`] : []}
-        descricao={dados ? 'A etapa no funil vem do status da abordagem e da classificação de interesse feita pelo membro. Mais de 7 dias sem retorno aparece em “Retomar contato”.' : undefined}
         acoes={retomar[0] ? <button type="button" className="botao" onClick={() => setAberto(retomar[0].id)}>▶ Retomar {retomar[0].organizacao}</button> : undefined}
       />
       <div className="miolo">

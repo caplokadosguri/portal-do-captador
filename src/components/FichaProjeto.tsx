@@ -237,9 +237,7 @@ export default function FichaProjeto({
         {podeEditar && (
           <section className="cartao pilha" style={{ gap: 8 }}>
             <strong>Resumo para a assessoria de captação</strong>
-            <span className="suave pequeno">
-              Cria um documento no Drive, no modelo do CASD, com a ficha e o escopo acima. Cada geração cria uma versão nova com a data.
-            </span>
+            <span className="suave pequeno">Documento no Drive, no modelo do CASD; cada geração é uma versão nova.</span>
             {confirmarFaltando && (
               <span className="aviso pequeno" style={{ margin: 0 }}>Ainda estão vazios: {faltando.join(', ')}. Clique de novo para gerar assim mesmo.</span>
             )}

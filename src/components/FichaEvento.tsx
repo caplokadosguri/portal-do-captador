@@ -384,7 +384,7 @@ export default function FichaEvento({
                 </label>
               </div>
               <p className="suave pequeno" style={{ margin: 0 }}>
-                Com data ainda especulada, use o período possível (ex.: “meio de maio” = 10 a 23/05). Quando a data fechar, ponha o mesmo dia nos dois campos e marque “Data confirmada”.
+                Data em aberto: use o período possível. Quando fechar, o mesmo dia nos dois campos.
               </p>
             </>
           )}

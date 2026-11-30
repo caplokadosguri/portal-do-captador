@@ -91,10 +91,8 @@ export default function Mensagens() {
     <Tela membro={membro}>
       <main className="pagina pilha pagina-escura" style={{ gap: 18 }}>
         <h1 style={{ fontSize: 28 }}>Mensagens prontas</h1>
-        <p className="suave" style={{ margin: 0 }}>
-          As mensagens dos checkpoints têm 3 versões, para o mesmo doador não receber o mesmo texto duas vezes: a ficha
-          sugere a versão 1 na primeira mensagem do plano, a 2 na segunda e a 3 na terceira (versão em branco cai para a anterior).
-          Cada versão tem o texto masculino e o feminino. A versão Iteano vale para doadores marcados como “Do ITA” na ficha.
+        <p className="suave pequeno" style={{ margin: 0 }}>
+          Versão 1 na 1ª mensagem do plano, 2 na 2ª, 3 na 3ª (em branco cai para a anterior). Iteano: doadores marcados “Do ITA”.
         </p>
         {aviso && <p className={`aviso ${aviso.tipo}`}>{aviso.texto}</p>}
 

@@ -80,6 +80,14 @@ export interface VisaoDoador {
   ultimaCobranca: string | null;
   /** Outros cadastros da mesma pessoa na Trackmob, vinculados na ficha (lidos junto com este). */
   vinculados: Doador[];
+  /** Início do plano: a doação recorrente ativa mais antiga. */
+  inicio: string | null;
+  /** Doações recorrentes ativas (pode haver mais de uma no mesmo cadastro). */
+  mensais: Doacao[];
+  /** Soma das doações recorrentes ativas por mês. */
+  valorMensal: number | null;
+  /** Primeira doação que existiu de fato (pode ser anterior a uma pausa). */
+  primeiraDoacao: string | null;
 }
 
 export interface Vinculo { doador_id: string; principal_id: string }
@@ -190,6 +198,8 @@ export async function carregarCarteira(): Promise<Carteira> {
     const pontuais = dd.filter(pontualConcluida);
     const atrasoDesde = principal && sit.startsWith('atraso') ? inicioDoAtraso(principal, cc, hoje) : null;
     const recs = recuperacoesDe.get(doador.id) ?? [];
+    const mensais = dd.filter((d) => !ehPontual(d) && !ehCancelada(d)).sort((a, b) => (a.criada_em ?? '').localeCompare(b.criada_em ?? ''));
+    const existiram = dd.filter((d) => (!ehPontual(d) || pontualConcluida(d)) && d.criada_em).map((d) => d.criada_em!).sort();
     return {
       doador,
       doacoes: dd,
@@ -211,6 +221,10 @@ export async function carregarCarteira(): Promise<Carteira> {
       recuperado: recuperacaoAtual(recs, atrasoDesde),
       ultimaCobranca: ultimaCobrancaDe.get(doador.id) ?? null,
       vinculados: vinculadosDe.get(doador.id) ?? [],
+      inicio,
+      mensais,
+      valorMensal: mensais.length ? mensais.reduce((t, d) => t + Number(d.valor ?? 0), 0) : null,
+      primeiraDoacao: existiram[0] ?? null,
     };
   });
 

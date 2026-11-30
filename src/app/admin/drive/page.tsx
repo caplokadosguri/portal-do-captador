@@ -94,10 +94,7 @@ export default function DriveAdmin() {
       <main className="pagina pilha pagina-escura" style={{ gap: 24, maxWidth: 860 }}>
         <div className="pilha" style={{ gap: 8 }}>
           <h1 style={{ fontSize: 28 }}>Planilhas no Drive</h1>
-          <p className="suave" style={{ margin: 0 }}>
-            Depois de ligadas, as planilhas do CASD no Drive se atualizam sozinhas sempre que alguém salva algo no portal.
-            A ligação é feita uma vez, com a conta da Captação (a dona das planilhas).
-          </p>
+          <p className="suave pequeno" style={{ margin: 0 }}>Ligadas uma vez, com a conta da Captação; depois se atualizam sozinhas.</p>
         </div>
 
         <section className="cartao pilha">
@@ -108,16 +105,18 @@ export default function DriveAdmin() {
             <li>Clique em <strong>Implantar › Nova implantação</strong>, escolha o tipo <strong>App da Web</strong>, em “Executar como” deixe <strong>Eu</strong> e em “Quem pode acessar” escolha <strong>Qualquer pessoa</strong>.</li>
             <li>Clique em Implantar e autorize o acesso. Depois, no editor, escolha a função <strong>autorizarPonte</strong>, clique em <strong>Executar</strong> e marque <strong>Selecionar tudo</strong> na tela do Google (Planilhas, Drive e Documentos). Copie o <strong>URL do app da Web</strong> e cole no passo 2.</li>
           </ol>
-          <p className="suave pequeno" style={{ margin: 0 }}>
+          <details className="suave pequeno">
+            <summary>Atualizar uma ponte antiga</summary>
             Já criou a ponte antes? Quando o portal avisar que ela está desatualizada, cole o código novo, salve e vá em
             Implantar › Gerenciar implantações › editar (lápis) › Versão: <strong>Nova versão</strong> › Implantar. O link continua o mesmo.
             Se a versão nova usar algo novo do Google (como Drive e Documentos, na v4), o Google não pede a autorização sozinho:
             no editor, escolha a função <strong>autorizarPonte</strong> na lista ao lado de “Depurar”, clique em <strong>Executar</strong> e marque <strong>Selecionar tudo</strong> na tela do Google. Não precisa implantar de novo depois.
-          </p>
-          <p className="suave pequeno" style={{ margin: 0 }}>
-            “Qualquer pessoa” só deixa o endereço acessível: a ponte confere o login do portal em cada pedido e só aceita membros
+          </details>
+          <details className="suave pequeno">
+            <summary>“Qualquer pessoa” é seguro?</summary>
+            Só deixa o endereço acessível: a ponte confere o login do portal em cada pedido e só aceita membros
             com o perfil certo. Ela não guarda senha nem chave secreta.
-          </p>
+          </details>
           <div className="linha">
             <button
               type="button"

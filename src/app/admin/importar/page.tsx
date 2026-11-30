@@ -123,10 +123,7 @@ export default function Importar() {
     <Tela membro={membro}>
       <main className="pagina pilha pagina-escura" style={{ gap: 20 }}>
         <h1 style={{ fontSize: 28 }}>Importar relatórios da Trackmob</h1>
-        <p className="suave" style={{ margin: 0 }}>
-          Exporte os relatórios em CSV e importe aqui, de preferência toda semana. Importar de novo atualiza os doadores existentes
-          pelo ID da Trackmob, sem duplicar. Anotações e histórico de contatos do portal nunca são apagados.
-        </p>
+        <p className="suave pequeno" style={{ margin: 0 }}>CSV da Trackmob, de preferência toda semana. Reimportar atualiza sem duplicar nem apagar o histórico.</p>
         {RELATORIOS.map((r) => <Bloco key={r.tipo} {...r} />)}
       </main>
     </Tela>

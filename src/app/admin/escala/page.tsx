@@ -87,10 +87,6 @@ export default function Escala() {
     <Tela membro={membro}>
       <main className="pagina pilha pagina-escura" style={{ gap: 18 }}>
         <h1 style={{ fontSize: 28 }}>Escala da sede</h1>
-        <p className="suave" style={{ margin: 0 }}>
-          Registre os dias em que a Captação precisa ir à sede (da escala do diretor de Gestão) e escolha o membro-de-dia.
-          Cada membro vê no portal se está escalado nesta semana ou na próxima, e quando.
-        </p>
 
         <div className="linha" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
           <div className="linha" style={{ gap: 8 }}>
