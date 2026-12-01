@@ -30,6 +30,12 @@ export const INTERVALO_DEPOIS = 6;
 export const DIAS_MARCO_PROXIMO = 7;
 export const DIAS_MARCO_ATRASADO = 30;
 
+/**
+ * Começo dos contatos do plano pelo portal (primeiras mensagens em 13/11/2026). Na tabela de
+ * checkpoints, marcos anteriores a esta data menos DIAS_MARCO_ATRASADO são "antes do processo".
+ */
+export const INICIO_DOS_CONTATOS = '2026-11-13';
+
 /** Doação única a partir deste valor recebe contato pessoal (PENDENTE: definir com o marketing). */
 export const VALOR_ALTO_PONTUAL = 500;
 

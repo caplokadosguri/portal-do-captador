@@ -88,6 +88,10 @@ export interface VisaoDoador {
   valorMensal: number | null;
   /** Primeira doação que existiu de fato (pode ser anterior a uma pausa). */
   primeiraDoacao: string | null;
+  /** Datas das mensagens do plano enviadas (todas, em ordem). */
+  mensagensDoPlano: string[];
+  /** Datas de marcos com lembrete dispensado. */
+  dispensados: string[];
 }
 
 export interface Vinculo { doador_id: string; principal_id: string }
@@ -185,10 +189,10 @@ export async function carregarCarteira(): Promise<Carteira> {
     buscarTudo<Modelo>((a, b) => sb.from('modelos_mensagem').select('*').order('ordem').order('chave').range(a, b)),
     // Mensagens do plano recentes: marco com mensagem enviada sai da fileira de checkpoints.
     buscarTudo<{ doador_id: string; criado_em: string }>((a, b) =>
-      sb.from('contatos').select('doador_id,criado_em').eq('motivo', 'plano').gte('criado_em', somarMeses(hoje, -3)).order('criado_em').range(a, b)),
+      sb.from('contatos').select('doador_id,criado_em').eq('motivo', 'plano').order('criado_em').range(a, b)),
     // Lembretes de marco dispensados sem registrar contato.
     buscarTudo<{ doador_id: string; data_marco: string }>((a, b) =>
-      sb.from('marcos_dispensados').select('doador_id,data_marco').gte('data_marco', somarMeses(hoje, -3)).order('doador_id').range(a, b)),
+      sb.from('marcos_dispensados').select('doador_id,data_marco').order('doador_id').order('data_marco').range(a, b)),
     // Sem a tabela (migração 0019 ainda não aplicada), segue sem recuperações em vez de quebrar a tela.
     buscarTudo<Recuperacao>((a, b) => sb.from('recuperacoes').select('*').order('recuperado_em', { ascending: false }).order('id').range(a, b)).catch(() => [] as Recuperacao[]),
     // Contatos de cobrança recentes: quem voltou a pagar depois deles pede confirmação da recuperação.
@@ -205,7 +209,11 @@ export async function carregarCarteira(): Promise<Carteira> {
   const dispensadosDe = new Map<string, Set<string>>();
   for (const d of noPrincipal(dispensas)) dispensadosDe.set(d.doador_id, (dispensadosDe.get(d.doador_id) ?? new Set()).add(d.data_marco));
   const ultimaDoPlano = new Map<string, string>();
-  for (const m of noPrincipal(mensagensDoPlano)) ultimaDoPlano.set(m.doador_id, m.criado_em); // em ordem: fica a mais recente
+  const mensagensDoPlanoDe = new Map<string, string[]>();
+  for (const m of noPrincipal(mensagensDoPlano)) {
+    ultimaDoPlano.set(m.doador_id, m.criado_em); // em ordem: fica a mais recente
+    mensagensDoPlanoDe.set(m.doador_id, [...(mensagensDoPlanoDe.get(m.doador_id) ?? []), m.criado_em]);
+  }
 
   const porDoador = <T extends { doador_id: string | null }>(lista: T[]) => {
     const m = new Map<string, T[]>();
@@ -258,6 +266,8 @@ export async function carregarCarteira(): Promise<Carteira> {
       mensais,
       valorMensal: mensais.length ? mensais.reduce((t, d) => t + Number(d.valor ?? 0), 0) : null,
       primeiraDoacao: existiram[0] ?? null,
+      mensagensDoPlano: mensagensDoPlanoDe.get(doador.id) ?? [],
+      dispensados: [...(dispensadosDe.get(doador.id) ?? [])],
     };
   });
 
