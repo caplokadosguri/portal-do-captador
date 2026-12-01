@@ -16,7 +16,6 @@ const descrever = (p: MeuPlantao, hoje: string) =>
 const SECOES: { rotulo: string; rota: string; papel: Papel }[] = [
   { rotulo: 'Início', rota: '/admin', papel: 'admin' },
   { rotulo: 'Doadores', rota: '/doadores', papel: 'doadores' },
-  { rotulo: 'Checkpoints', rota: '/checkpoints', papel: 'doadores' },
   { rotulo: 'Editais', rota: '/editais', papel: 'editais' },
   { rotulo: 'Projetos', rota: '/projetos', papel: 'editais' },
   { rotulo: 'Parceiros', rota: '/parceiros', papel: 'parceiros' },

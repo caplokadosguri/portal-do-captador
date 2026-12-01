@@ -206,7 +206,7 @@ export interface PontoDoPlano {
   mesesDeDoacao: number;
 }
 
-export function checkpointDoIndice(i: number): Checkpoint {
+function checkpointDoIndice(i: number): Checkpoint {
   if (i < CHECKPOINTS.length) return CHECKPOINTS[i];
   const ultimo = CHECKPOINTS[CHECKPOINTS.length - 1];
   const meses = ultimo.meses + (i - CHECKPOINTS.length + 1) * INTERVALO_DEPOIS;
