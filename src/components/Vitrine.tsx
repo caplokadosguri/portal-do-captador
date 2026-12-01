@@ -92,6 +92,7 @@ export function Card({
   cor = '#3192B3',
   corSelo,
   aoAbrir,
+  marcado,
 }: {
   titulo: string;
   linha?: string;
@@ -100,9 +101,14 @@ export function Card({
   cor?: string;
   corSelo?: string;
   aoAbrir: () => void;
+  /** Em modo de seleção: true/false mostra a marca de seleção (o clique seleciona em vez de abrir). */
+  marcado?: boolean;
 }) {
+  const selecionando = marcado !== undefined;
   return (
-    <button type="button" className="card-n" style={{ '--cor-card': cor } as CSSProperties} onClick={aoAbrir}>
+    <button type="button" className={`card-n${selecionando ? ' selecionando' : ''}${marcado ? ' marcado' : ''}`}
+      style={{ '--cor-card': cor } as CSSProperties} onClick={aoAbrir} aria-pressed={selecionando ? marcado : undefined}>
+      {selecionando && <span className="card-marca" aria-hidden="true">{marcado ? '✓' : ''}</span>}
       {selo && <span className="card-selo" style={corSelo ? { background: corSelo } : undefined}>{selo}</span>}
       {grande && <span className="card-grande">{grande}</span>}
       <span className="card-rodape">

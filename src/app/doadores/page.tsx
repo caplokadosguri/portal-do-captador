@@ -15,6 +15,7 @@ import { desistiu, resumoRecuperacao, voltouAPagar } from '@/lib/recuperacao';
 import { DIAS_PARA_CONFERIR } from '@/lib/plano';
 import { diasEntre } from '@/lib/texto';
 import { podeVer, useMembro } from '@/lib/membro';
+import { supabase } from '@/lib/supabase/cliente';
 import { NOME_SITUACAO, Situacao } from '@/lib/situacao';
 
 const COR: Record<Situacao, string> = {
@@ -64,6 +65,9 @@ export default function Doadores() {
   const [erro, setErro] = useState('');
   const [aberto, setAberto] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
+  // Seleção de vários cards de uma fileira (para dispensar lembretes de uma vez).
+  const [selecao, setSelecao] = useState<{ chave: string; ids: string[] } | null>(null);
+  const [dispensando, setDispensando] = useState(false);
 
   const recarregar = useCallback(() => carregarCarteira().then(setCarteira).catch((e: Error) => setErro(e.message)), []);
   const salvou = useCallback(async () => {
@@ -113,7 +117,39 @@ export default function Doadores() {
     );
   };
 
-  const card = (v: VisaoDoador) => (
+  const alternar = (id: string) =>
+    setSelecao((s) => s && { ...s, ids: s.ids.includes(id) ? s.ids.filter((x) => x !== id) : [...s.ids, id] });
+
+  /** Botão "Selecionar" das fileiras com lembretes do plano. */
+  const botaoSelecionar = (chave: string, itens: VisaoDoador[]) => {
+    const comMarco = itens.filter((v) => v.marco);
+    if (comMarco.length < 2) return null;
+    if (selecao?.chave !== chave) {
+      return <button type="button" className="botao secundario pequeno" onClick={() => setSelecao({ chave, ids: [] })}>Selecionar</button>;
+    }
+    const todos = selecao.ids.length === comMarco.length;
+    return (
+      <button type="button" className="botao secundario pequeno"
+        onClick={() => setSelecao({ chave, ids: todos ? [] : comMarco.map((v) => v.doador.id) })}>
+        {todos ? 'Limpar' : 'Selecionar todos'}
+      </button>
+    );
+  };
+
+  async function dispensarSelecionados() {
+    if (!carteira || !selecao?.ids.length) return;
+    const linhas = carteira.visoes
+      .filter((v) => selecao.ids.includes(v.doador.id) && v.marco)
+      .map((v) => ({ doador_id: v.doador.id, data_marco: v.marco!.data, checkpoint: v.marco!.checkpoint.chave }));
+    setDispensando(true);
+    const { error } = await supabase().from('marcos_dispensados').insert(linhas);
+    setDispensando(false);
+    if (error) return setErro(error.message);
+    setSelecao(null);
+    await recarregar();
+  }
+
+  const card = (v: VisaoDoador, chave?: string) => (
     <Card
       key={v.doador.id}
       titulo={v.doador.nome ?? 'Sem nome'}
@@ -121,7 +157,8 @@ export default function Doadores() {
       grande={(v.valorMensal ?? v.principal?.valor) ? formatarReais((v.valorMensal ?? v.principal?.valor)!) : undefined}
       selo={NOME_SITUACAO[v.situacao]}
       cor={COR[v.situacao]}
-      aoAbrir={() => setAberto(v.doador.id)}
+      aoAbrir={() => (selecao && selecao.chave === chave && v.marco ? alternar(v.doador.id) : setAberto(v.doador.id))}
+      marcado={selecao && selecao.chave === chave && v.marco ? selecao.ids.includes(v.doador.id) : undefined}
     />
   );
 
@@ -201,7 +238,7 @@ export default function Doadores() {
 
         {busca.trim().length >= 2 && (
           <Fileira titulo="Resultado da busca" quantidade={encontrados.length} vazio="Ninguém encontrado.">
-            {encontrados.map(card)}
+            {encontrados.map((v) => card(v))}
           </Fileira>
         )}
 
@@ -210,11 +247,23 @@ export default function Doadores() {
         )}
 
         {fileiras.filter((f) => f.itens.length > 0).map((f) => (
-          <Fileira key={f.chave} titulo={f.titulo} cor={COR_FILEIRA[f.chave]} quantidade={f.itens.length} acao={botaoContatos(f.chave, f.itens)}>
-            {f.itens.map(card)}
+          <Fileira key={f.chave} titulo={f.titulo} cor={COR_FILEIRA[f.chave]} quantidade={f.itens.length}
+            acao={<>{botaoSelecionar(f.chave, f.itens)}{botaoContatos(f.chave, f.itens)}</>}>
+            {f.itens.map((v) => card(v, f.chave))}
           </Fileira>
         ))}
       </div>
+
+      {selecao && (
+        <div className="barra-selecao" role="region" aria-label="Seleção">
+          <span>{selecao.ids.length} {selecao.ids.length === 1 ? 'selecionado' : 'selecionados'}</span>
+          <button type="button" className="botao" disabled={!selecao.ids.length || dispensando} onClick={dispensarSelecionados}
+            title="Tira os lembretes do plano sem registrar contato">
+            {dispensando ? 'Dispensando…' : 'Dispensar lembretes'}
+          </button>
+          <button type="button" className="botao secundario" onClick={() => setSelecao(null)}>Cancelar</button>
+        </div>
+      )}
 
       {visaoAberta && carteira && (
         <FichaDoador
