@@ -47,7 +47,9 @@ function valorEmReais(t: string): number | null {
 /** Modelo do plano para o marco em que o doador está. */
 const MODELO_DO_MARCO: Record<string, string> = { inicio: 'boas_vindas', renovacao_1: 'renovacao_1', meses_6: 'meses_6', ano_1: 'ano_1' };
 
-function modeloSugerido(v: VisaoDoador, hoje: string): string {
+function modeloSugerido(v: VisaoDoador, hoje: string, origem?: string): string {
+  // Aberta pelos checkpoints: a mensagem do marco, mesmo para quem está em atraso.
+  if (origem === 'checkpoints' && v.marco) return MODELO_DO_MARCO[v.marco.checkpoint.chave] ?? 'semestral';
   if (v.falha?.motivo === 'atualizar_cartao') return 'cartao_vencido';
   if (v.situacao.startsWith('atraso')) return modeloDeCobranca(v.principal?.meio_pagamento);
   if ((diasAteAniversario(v.doador.nascimento_dia ?? null, v.doador.nascimento_mes ?? null, hoje) ?? 99) <= 6) return 'aniversario';
@@ -58,7 +60,9 @@ function modeloSugerido(v: VisaoDoador, hoje: string): string {
   if (!marco) return 'boas_vindas';
   return MODELO_DO_MARCO[marco] ?? 'semestral';
 }
-export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro, aoFechar, aoSalvar }: {
+export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro, aoFechar, aoSalvar, origem }: {
+  /** Fileira de onde a ficha foi aberta. */
+  origem?: string;
   dadosDe?: string | null;
   hoje: string;
   nomeMembro: string;
@@ -70,7 +74,7 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
   const ref = useRef<HTMLDialogElement>(null);
   const { doador, principal } = visao;
   const [chaveModelo, setChaveModelo] = useState(() => {
-    const sugerido = modeloSugerido(visao, hoje);
+    const sugerido = modeloSugerido(visao, hoje, origem);
     return modelos.some((m) => m.chave === sugerido) ? sugerido : modelos[0]?.chave ?? '';
   });
   // Mensagens do plano têm versões (1, 2, 3) e tratamento (masculino/feminino).

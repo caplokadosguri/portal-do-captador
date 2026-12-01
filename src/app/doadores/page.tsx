@@ -34,8 +34,15 @@ const COR_FILEIRA: Record<string, string> = {
   checkpoints: '#8E6CD1', voltaram: '#3FA66B', pontuais: COR.pontual, cadastros: '#5DA9D6', em_dia: COR.em_dia, cancelado: COR.cancelado,
 };
 
-function detalhe(v: VisaoDoador, hoje: string): string {
+function textoDoMarco({ checkpoint: c, dias, data }: NonNullable<VisaoDoador['marco']>): string {
+  if (dias < 0) return `${c.nome} · atrasado há ${-dias} ${dias === -1 ? 'dia' : 'dias'}`;
+  if (dias === 0) return `${c.nome} · hoje`;
+  return `${c.nome} em ${formatarData(data)}`;
+}
+
+function detalhe(v: VisaoDoador, hoje: string, chave?: string): string {
   if (v.rel?.status_conversa === 'nova_mensagem') return 'Nova mensagem';
+  if (chave === 'checkpoints' && v.marco) return textoDoMarco(v.marco);
   const { nascimento_dia: dia, nascimento_mes: mes } = v.doador;
   if (dia && mes && (diasAteAniversario(dia, mes, hoje) ?? 99) <= 6) return `🎂 Aniversário ${rotuloAniversario(dia, mes, hoje)}`;
   if (v.falha?.motivo === 'atualizar_cartao') return 'Cartão precisa ser atualizado';
@@ -44,12 +51,7 @@ function detalhe(v: VisaoDoador, hoje: string): string {
   if (voltouAPagar(v, hoje)) return `Cobrado em ${formatarData(v.ultimaCobranca!.slice(0, 10))} · voltou a pagar`;
   if (desistiu(v.recuperado)) return `Pediu para parar em ${formatarData(v.recuperado!.recuperado_em)}`;
   if (v.recuperado && v.situacao.startsWith('atraso')) return `Recuperado em ${formatarData(v.recuperado.recuperado_em)}`;
-  if (v.marco) {
-    const { checkpoint: c, dias, data } = v.marco;
-    if (dias < 0) return `${c.nome} · atrasado há ${-dias} ${dias === -1 ? 'dia' : 'dias'}`;
-    if (dias === 0) return `${c.nome} · hoje`;
-    return `${c.nome} em ${formatarData(data)}`;
-  }
+  if (v.marco) return textoDoMarco(v.marco);
   if (v.plano) return `${v.plano.proximo.nome} em ${formatarData(v.plano.dataProximo)}`;
   if (v.situacao === 'sem_doacao') {
     const quando = v.doador.cadastrado_em ? `Cadastro em ${formatarData(v.doador.cadastrado_em)}` : 'Cadastro sem doação';
@@ -63,7 +65,8 @@ export default function Doadores() {
   const { carregando, membro, email } = useMembro();
   const [carteira, setCarteira] = useState<Carteira | null>(null);
   const [erro, setErro] = useState('');
-  const [aberto, setAberto] = useState<string | null>(null);
+  // Ficha aberta e a fileira de onde veio (nos checkpoints, a mensagem sugerida é a do marco).
+  const [aberto, setAberto] = useState<{ id: string; origem?: string } | null>(null);
   const [busca, setBusca] = useState('');
   // Seleção de vários cards de uma fileira (para dispensar lembretes de uma vez).
   const [selecao, setSelecao] = useState<{ chave: string; ids: string[] } | null>(null);
@@ -89,7 +92,7 @@ export default function Doadores() {
   if (carregando) return <Carregando />;
   if (!membro || !podeVer(membro, 'doadores')) return <SemAcesso email={email} />;
 
-  const visaoAberta = carteira?.visoes.find((v) => v.doador.id === aberto) ?? null;
+  const visaoAberta = carteira?.visoes.find((v) => v.doador.id === aberto?.id) ?? null;
   const desatualizado = !!carteira && carteira.visoes.length > 0 && (!carteira.dadosDe || diasEntre(carteira.dadosDe, carteira.hoje) > DIAS_PARA_CONFERIR);
   const contagem = (s: Situacao) => carteira?.visoes.filter((v) => v.situacao === s).length ?? 0;
   const atrasados = contagem('atraso_1') + contagem('atraso_2') + contagem('atraso_3');
@@ -153,11 +156,11 @@ export default function Doadores() {
     <Card
       key={v.doador.id}
       titulo={v.doador.nome ?? 'Sem nome'}
-      linha={detalhe(v, carteira?.hoje ?? '') || undefined}
+      linha={detalhe(v, carteira?.hoje ?? '', chave) || undefined}
       grande={(v.valorMensal ?? v.principal?.valor) ? formatarReais((v.valorMensal ?? v.principal?.valor)!) : undefined}
       selo={NOME_SITUACAO[v.situacao]}
       cor={COR[v.situacao]}
-      aoAbrir={() => (selecao && selecao.chave === chave && v.marco ? alternar(v.doador.id) : setAberto(v.doador.id))}
+      aoAbrir={() => (selecao && selecao.chave === chave && v.marco ? alternar(v.doador.id) : setAberto({ id: v.doador.id, origem: chave }))}
       marcado={selecao && selecao.chave === chave && v.marco ? selecao.ids.includes(v.doador.id) : undefined}
     />
   );
@@ -190,7 +193,7 @@ export default function Doadores() {
         }
         acoes={
           primeiro ? (
-            <button type="button" className="botao" onClick={() => setAberto(primeiro.doador.id)}>
+            <button type="button" className="botao" onClick={() => setAberto({ id: primeiro.doador.id })}>
               ▶ Começar por {primeiro.doador.nome?.split(' ')[0] ?? 'o primeiro'}
             </button>
           ) : undefined
@@ -273,6 +276,7 @@ export default function Doadores() {
           dadosDe={carteira.dadosDe}
           hoje={carteira.hoje}
           nomeMembro={membro.nome}
+          origem={aberto?.origem}
           aoFechar={() => setAberto(null)}
           aoSalvar={salvou}
         />

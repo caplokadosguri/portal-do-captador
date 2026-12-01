@@ -308,7 +308,9 @@ export function montarFileiras(c: Carteira): Fileira[] {
   );
   const voltaram = visoes.filter((v) => voltouAPagar(v, hoje));
   const checkpoints = visoes.filter(
-    (v) => ativo(v) && v.situacao === 'em_dia' && (!!v.marco || (v.brindeDevido && (!v.brinde || v.brinde.status !== 'entregue'))),
+    // Inadimplente no marco também entra (01/12, Rafael: parabenizar lembra o doador de pagar).
+    (v) => ativo(v) && (v.situacao === 'em_dia' || v.situacao.startsWith('atraso')) &&
+      (!!v.marco || (v.situacao === 'em_dia' && v.brindeDevido && (!v.brinde || v.brinde.status !== 'entregue'))),
   );
   const pontuais = visoes.filter(
     (v) =>

@@ -78,13 +78,15 @@ describe('ordem por data nas fileiras e tipos de contato', () => {
       base('C', { situacao: 'em_dia', plano: plano('2026-11-16'), marco: { checkpoint: { chave: 'meses_6', nome: '6 meses' }, data: '2026-11-16', dias: 5 } }),
       base('D', { situacao: 'em_dia', plano: plano('2026-11-12'), marco: { checkpoint: { chave: 'ano_1', nome: '1 ano' }, data: '2026-11-08', dias: -3 } }),
       base('G', { situacao: 'em_dia', plano: plano('2027-02-01'), marco: null }),
+      base('H', { situacao: 'atraso_1', atrasoDesde: '2026-10-25', plano: plano('2027-05-01'), marco: { checkpoint: { chave: 'semestral', nome: '1 ano e meio' }, data: '2026-11-10', dias: -1 } }),
       base('E', { situacao: 'cancelado', principal: { finalizada_em: '2026-01-01' } }),
       base('F', { situacao: 'cancelado', principal: { finalizada_em: '2026-09-01' } }),
     ];
     const f = montarFileiras({ hoje: '2026-11-11', dadosDe: null, modelos: [], visoes } as never);
     const ids = (k: string) => f.find((x) => x.chave === k)!.itens.map((v) => v.doador.id);
-    expect(ids('atraso_1')).toEqual(['B', 'A']);
-    expect(ids('checkpoints')).toEqual(['D', 'C']);
+    expect(ids('atraso_1')).toEqual(['B', 'A', 'H']);
+    // Inadimplente no marco também aparece nos checkpoints.
+    expect(ids('checkpoints')).toEqual(['D', 'H', 'C']);
     expect(ids('em_dia')).toEqual(['D', 'C', 'G']);
     expect(ids('cancelado')).toEqual(['F', 'E']);
   });
