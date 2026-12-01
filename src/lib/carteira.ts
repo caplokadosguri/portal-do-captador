@@ -124,10 +124,43 @@ export function juntarCadastros(doadores: Doador[], vinculos: Vinculo[]) {
   return { principalDe, doadores: comNumeros, vinculadosDe };
 }
 
-/** Começo no plano: a doação recorrente ativa mais antiga (com dois cadastros/doações, vale a primeira). */
-export function inicioDoPlano(doacoes: Doacao[], principal: Doacao | null): string | null {
-  const datas = doacoes.filter((d) => !ehPontual(d) && !ehCancelada(d) && d.criada_em).map((d) => d.criada_em!).sort();
-  return datas[0] ?? principal?.criada_em ?? null;
+/**
+ * Pausa máxima entre o fim de uma doação recorrente e o começo da seguinte para o tempo
+ * de doação continuar contando (pedido do Rafael, 01/12: doação antiga parada poucos meses
+ * antes da nova = doador contínuo, os tempos emendam). Pausa maior recomeça o plano.
+ */
+export const PAUSA_MAXIMA_DIAS = 183;
+
+/** Último pagamento conhecido de uma doação (doação que nunca foi paga não emenda nada). */
+function fimDaDoacao(d: Doacao, cobrancas: Pick<Cobranca, 'doacao_id' | 'pago_em'>[]): string | null {
+  const pagos = cobrancas.filter((c) => c.doacao_id === d.id && c.pago_em).map((c) => c.pago_em!.slice(0, 10));
+  return ([d.ultima_cobranca_paga?.slice(0, 10), ...pagos].filter(Boolean) as string[]).sort().at(-1) ?? null;
+}
+
+/**
+ * Começo no plano: a doação recorrente ativa mais antiga, emendada com as recorrentes anteriores
+ * que pararam (ou ainda pagavam) até PAUSA_MAXIMA_DIAS antes de a seguinte começar.
+ */
+export function inicioDoPlano(
+  doacoes: Doacao[], principal: Doacao | null, cobrancas: Pick<Cobranca, 'doacao_id' | 'pago_em'>[] = [],
+): string | null {
+  const recorrentes = doacoes.filter((d) => !ehPontual(d) && d.criada_em);
+  const ativas = recorrentes.filter((d) => !ehCancelada(d)).map((d) => d.criada_em!.slice(0, 10)).sort();
+  let inicio = ativas[0] ?? principal?.criada_em?.slice(0, 10) ?? null;
+  if (!inicio) return null;
+  const anteriores = recorrentes.filter((d) => ehCancelada(d));
+  for (let mudou = true; mudou; ) {
+    mudou = false;
+    for (const d of anteriores) {
+      const criada = d.criada_em!.slice(0, 10);
+      const fim = fimDaDoacao(d, cobrancas);
+      if (criada < inicio! && fim && diasEntre(fim, inicio!) <= PAUSA_MAXIMA_DIAS) {
+        inicio = criada;
+        mudou = true;
+      }
+    }
+  }
+  return inicio;
 }
 
 export interface Carteira {
@@ -191,7 +224,7 @@ export async function carregarCarteira(): Promise<Carteira> {
     const principal = doacaoPrincipal(dd);
     const sit = situacao(principal, cc, hoje);
     const recorrenteAtiva = !!principal && !ehPontual(principal) && !ehCancelada(principal);
-    const inicio = recorrenteAtiva ? inicioDoPlano(dd, principal) : null;
+    const inicio = recorrenteAtiva ? inicioDoPlano(dd, principal, cc) : null;
     const plano = inicio ? pontoDoPlano(inicio, hoje) : null;
     const devido = inicio ? brindeDevido(inicio, hoje) : null;
     const marco = inicio ? marcoDoPlano(inicio, hoje, ultimaDoPlano.get(doador.id) ?? null, dispensadosDe.get(doador.id)) : null;

@@ -64,4 +64,24 @@ describe('mesma pessoa com dois cadastros', () => {
     expect(inicioDoPlano([doacao('2026-10-31'), doacao('2025-05-05')], null)).toBe('2025-05-05');
     expect(inicioDoPlano([doacao('2026-10-31'), doacao('2024-01-01', 'Cancelada')], null)).toBe('2026-10-31');
   });
+
+  it('emenda a doação anterior que parou pouco antes da nova (doador contínuo)', async () => {
+    const { inicioDoPlano } = await import('./carteira');
+    const d = (id: string, criada_em: string, status: string, ultima_cobranca_paga: string | null, frequencia = 'Mensal') =>
+      ({ id, doador_id: 'A', frequencia, status, criada_em, ultima_cobranca_paga, finalizada_em: null }) as never;
+    // Antiga ainda pagava quando a nova começou: conta desde a antiga.
+    expect(inicioDoPlano([d('n', '2026-05-14', 'Ativa', '2026-11-16'), d('v', '2023-05-15', 'Inativa', '2026-08-14')], null)).toBe('2023-05-15');
+    // Parou 4 meses antes: ainda emenda.
+    expect(inicioDoPlano([d('n', '2026-05-14', 'Ativa', null), d('v', '2023-05-15', 'Inativa', '2026-01-10')], null)).toBe('2023-05-15');
+    // Último pagamento só nas cobranças importadas.
+    expect(inicioDoPlano([d('n', '2026-05-14', 'Ativa', null), d('v', '2023-05-15', 'Inativa', null)], null,
+      [{ doacao_id: 'v', pago_em: '2026-03-01T10:00:00' }])).toBe('2023-05-15');
+    // Pausa de mais de 6 meses recomeça o plano.
+    expect(inicioDoPlano([d('n', '2024-05-08', 'Ativa', null), d('v', '2019-06-07', 'Inativa', '2021-12-07')], null)).toBe('2024-05-08');
+    // Emenda em cadeia e ignora doações únicas.
+    expect(inicioDoPlano([
+      d('n', '2026-05-14', 'Ativa', null), d('m', '2024-02-01', 'Finalizada', '2026-04-01'), d('v', '2021-01-01', 'Inativa', '2024-01-05'),
+      d('u', '2015-01-01', 'Finalizada', '2024-01-01', 'Única'),
+    ], null)).toBe('2021-01-01');
+  });
 });
