@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { diasEntre } from '@/lib/texto';
+import { diasEntre, somarMeses } from '@/lib/texto';
 import { diasAteAniversario } from '@/lib/aniversario';
 import type { Modelo, ParteMensagem, VisaoDoador } from '@/lib/carteira';
 import { formatarCelular, formatarData, formatarReais, linkWhatsApp, modeloDeCobranca, MotivoContato, motivoDoModelo, MOTIVOS_CONTATO, numeroParaWhatsApp, numerosDoDoador, preencherModelo, vcard } from '@/lib/contato';
 import { ITEANO, mudaComTratamento, partesDaVariacao, rotuloVersao, saudacaoDaHora, TODAS_VERSOES, Tratamento, TRATAMENTOS, Versao, versaoPreenchida, versaoSugerida } from '@/lib/mensagens';
 import { desistiu, voltouAPagar } from '@/lib/recuperacao';
-import { NOME_SITUACAO } from '@/lib/situacao';
+import { ehPontual, NOME_SITUACAO } from '@/lib/situacao';
 import { supabase } from '@/lib/supabase/cliente';
 
 const STATUS_CONVERSA: [string, string][] = [
@@ -169,6 +169,15 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
   const [achados, setAchados] = useState<{ id: string; nome: string | null; email: string | null; cadastrado_em: string | null }[]>([]);
   // Valor com que voltou a doar (pode mudar ao voltar da inadimplência).
   const [valorNovo, setValorNovo] = useState(() => (principal?.valor != null ? String(principal.valor) : ''));
+  // Valor de antes da inadimplência: se voltou com uma doação nova, o da doação anterior.
+  const [valorAntes, setValorAntes] = useState(() => {
+    const anterior = visao.doacoes
+      .filter((d) => d.id !== principal?.id && !ehPontual(d) && d.criada_em && principal?.criada_em && d.criada_em < principal.criada_em)
+      .sort((a, b) => (b.criada_em ?? '').localeCompare(a.criada_em ?? ''))[0];
+    const voltouComNova = anterior && principal?.criada_em && diasEntre(principal.criada_em.slice(0, 10), hoje) <= 120;
+    const v = voltouComNova ? anterior.valor : principal?.valor;
+    return v != null ? String(v) : '';
+  });
   const [editandoValor, setEditandoValor] = useState<{ anterior: string; novo: string } | null>(null);
   const [filtro, setFiltro] = useState<MotivoContato | 'todos'>('todos');
   const [aviso, setAviso] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null);
@@ -317,13 +326,17 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
 
   // Recuperação: inadimplente que voltou a doar (ou que pagou depois de uma cobrança).
   const pagouDepois = voltouAPagar(visao, hoje);
-  const podeRecuperar = !visao.recuperado && (visao.situacao.startsWith('atraso') || pagouDepois);
+  // Doação inativada pelas falhas (pago no último ano) também: a pessoa pode ter voltado com uma doação nova
+  // que só chega na próxima importação.
+  const ultimaPagaPrincipal = principal?.ultima_cobranca_paga?.slice(0, 10) ?? null;
+  const cancelouPorFalha = visao.situacao === 'cancelado' && !!principal && !ehPontual(principal) && !!ultimaPagaPrincipal && diasEntre(ultimaPagaPrincipal, hoje) <= 365;
+  const podeRecuperar = !visao.recuperado && (visao.situacao.startsWith('atraso') || pagouDepois || cancelouPorFalha);
   /** Começo da inadimplência: o do atraso atual; se já está em dia, a primeira cobrança recente registrada. */
   const inicioDaInadimplencia = () =>
     visao.atrasoDesde ??
     historico.filter((h) => h.motivo === 'cobranca' && diasEntre(h.criado_em.slice(0, 10), hoje) <= 120).map((h) => h.criado_em.slice(0, 10)).sort()[0] ??
     visao.ultimaCobranca?.slice(0, 10) ??
-    null;
+    (ultimaPagaPrincipal ? somarMeses(ultimaPagaPrincipal, 1) : null);
 
   // Doação mensal ativa (em dia ou em atraso): pode pedir para parar.
   const podeDesistir = !visao.recuperado && (podeRecuperar || visao.situacao === 'em_dia');
@@ -333,7 +346,7 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
     const { error } = await sb.from('recuperacoes').insert({
       doador_id: doador.id, tipo, inadimplente_desde: inicioDaInadimplencia(), observacao: obsRecuperacao.trim() || null,
       ...(tipo === 'recuperado'
-        ? { valor_mensal: valorEmReais(valorNovo) ?? principal?.valor ?? null, valor_anterior: principal?.valor ?? null }
+        ? { valor_mensal: valorEmReais(valorNovo) ?? principal?.valor ?? null, valor_anterior: valorEmReais(valorAntes) ?? principal?.valor ?? null }
         : { valor_mensal: principal?.valor ?? null }),
     });
     if (error) return resultado(error, '');
@@ -671,6 +684,12 @@ export default function FichaDoador({ visao, modelos, dadosDe, hoje, nomeMembro,
                       {podeRecuperar ? 'Observação' : 'Motivo'}
                       <input value={obsRecuperacao} onChange={(e) => setObsRecuperacao(e.target.value)} />
                     </label>
+                    {podeRecuperar && (
+                      <label className="campo" title="Valor mensal antes da inadimplência">
+                        Antes (R$)
+                        <input inputMode="decimal" value={valorAntes} onChange={(e) => setValorAntes(e.target.value)} style={{ width: 90 }} />
+                      </label>
+                    )}
                     {podeRecuperar && (
                       <label className="campo" title="Se voltou com outro valor, coloque o novo">
                         Valor ao voltar (R$)

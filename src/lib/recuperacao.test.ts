@@ -44,6 +44,14 @@ describe('recuperação de inadimplentes', () => {
     expect(r).toMatchObject({ porMes: 100, diferencaMensal: 40 });
   });
 
+  it('doação inativada e volta com doação nova: conta já ao marcar; recancelada depois, não', () => {
+    const x = rec('2026-12-10', { valor_anterior: 30, valor_mensal: 100 });
+    const antes = resumoRecuperacao([{ situacao: 'cancelado', recuperacoes: [x], recuperado: x, cobrancas: [], principal: { valor: 30, ultima_cobranca_paga: '2026-08-21' } }]);
+    expect(antes).toMatchObject({ doadores: 1, porMes: 100, diferencaMensal: 70, aguardandoPagamento: 1 });
+    const depois = resumoRecuperacao([{ situacao: 'cancelado', recuperacoes: [x], recuperado: x, cobrancas: [], principal: { valor: 100, ultima_cobranca_paga: '2027-02-10' } }]);
+    expect(depois).toMatchObject({ doadores: 1, porMes: 0 });
+  });
+
   it('quem pediu para parar sai do atraso e não conta como recuperado', () => {
     const d = rec('2026-11-24', { tipo: 'desistiu' });
     const r = resumoRecuperacao([{ situacao: 'atraso_1', recuperacoes: [d], recuperado: d, cobrancas: [], principal: { valor: 50 } }]);

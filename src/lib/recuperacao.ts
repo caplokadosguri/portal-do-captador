@@ -81,7 +81,7 @@ export function resumoRecuperacao(
     recuperacoes: Recuperacao[];
     recuperado: Recuperacao | null;
     cobrancas: Pick<Cobranca, 'pago_em' | 'status' | 'vencimento' | 'valor' | 'valor_pago'>[];
-    principal: { valor: number | null } | null;
+    principal: { valor: number | null; ultima_cobranca_paga?: string | null } | null;
   }[],
 ): ResumoRecuperacao {
   const r: ResumoRecuperacao = { doadores: 0, recebido: 0, porMes: 0, diferencaMensal: 0, aguardandoPagamento: 0, desistiram: 0, emAtraso: 0, porMesEmAtraso: 0 };
@@ -98,8 +98,11 @@ export function resumoRecuperacao(
       r.recebido += pago;
       if (!pago) r.aguardandoPagamento++;
       // Conta assim que é marcado (o pagamento só chega na próxima importação), enquanto a marcação valer.
-      if (v.situacao !== 'cancelado' && (v.recuperado || v.situacao === 'em_dia')) {
-        const ultima = [...recs].sort((a, b) => b.recuperado_em.localeCompare(a.recuperado_em))[0];
+      const ultima = [...recs].sort((a, b) => b.recuperado_em.localeCompare(a.recuperado_em))[0];
+      // Cancelado só conta se a doação cancelada é a de antes da volta (marcado depois do último pagamento dela;
+      // a doação nova chega na próxima importação).
+      const canceladaAntes = v.situacao === 'cancelado' && !!v.recuperado && (v.principal?.ultima_cobranca_paga ?? '').slice(0, 10) <= ultima.recuperado_em.slice(0, 10);
+      if ((v.situacao !== 'cancelado' || canceladaAntes) && (v.recuperado || v.situacao === 'em_dia')) {
         const agora = Number(ultima.valor_mensal ?? v.principal?.valor ?? 0);
         r.porMes += agora;
         if (ultima.valor_anterior != null) r.diferencaMensal += agora - Number(ultima.valor_anterior);
