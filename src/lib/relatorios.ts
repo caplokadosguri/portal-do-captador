@@ -124,11 +124,36 @@ export function apelidarNumeros(indice: Map<string, number>) {
   }
 }
 
+/**
+ * Títulos do formato novo da Trackmob (dez/2026: relatório de doadores com ";" e títulos
+ * como "Aceita receber WhatsApp", "Nome do doador", "Data de cadastro do doador") ligados
+ * aos títulos que o portal já conhecia. O título antigo, se vier, tem preferência.
+ */
+const OUTROS_TITULOS: [string, string][] = [
+  ['Nome do doador', 'Nome'],
+  ['E-mail', 'Email'],
+  ['Data de cadastro do doador', 'Data de criação do doador'],
+  ['Aceita receber mala direta', 'Receber malas diretas'],
+  ['Receber mala direta', 'Receber malas diretas'],
+];
+
+export function apelidarTitulos(indice: Map<string, number>) {
+  for (const [t, i] of [...indice]) {
+    const semAceita = t.replace(/^aceita /, '');
+    if (semAceita !== t && !indice.has(semAceita)) indice.set(semAceita, i);
+  }
+  for (const [novo, antigo] of OUTROS_TITULOS) {
+    const n = normalizarTitulo(novo), a = normalizarTitulo(antigo);
+    if (indice.has(n) && !indice.has(a)) indice.set(a, indice.get(n)!);
+  }
+}
+
 /** Lê o texto de um CSV (vírgula ou ponto e vírgula) e aplica a lista fechada de colunas. */
 export function lerRelatorio(tipo: TipoRelatorio, csv: string): ResultadoLeitura {
   const parse = Papa.parse<string[]>(csv.replace(/^﻿/, ''), { skipEmptyLines: 'greedy' });
   const [cabecalho = [], ...dados] = parse.data;
   const indice = new Map(cabecalho.map((t, i) => [normalizarTitulo(t), i]));
+  apelidarTitulos(indice);
   apelidarNumeros(indice);
   const colunas = COLUNAS[tipo];
 
@@ -261,10 +286,21 @@ export function avisosDoPeriodo(l: ResultadoLeitura, hoje: string): string[] {
       `As cobranças vão de ${dataBr(de)} a ${dataBr(ate)}. Com menos de 6 meses, o portal não enxerga atrasos mais antigos; na Trackmob, exporte pelo menos os últimos 6 meses.`,
     );
   }
+  if (l.tipo === 'cobrancas' && dias(de, ate) >= 160 && dias(de, hoje) < 330) {
+    avisos.push(
+      `As cobranças começam em ${dataBr(de)}. Escolha na Trackmob os últimos 12 meses: cobranças de antes dessa data que forem pagas com atraso não são atualizadas.`,
+    );
+  }
   if ((l.tipo === 'doacoes' || l.tipo === 'doadores') && dias(de, hoje) < 180) {
     const [todos, o, criados, antigos] = l.tipo === 'doacoes' ? ['Todas', 'as doações', 'criadas', 'as mais antigas ficam'] : ['Todos', 'os doadores', 'criados', 'os mais antigos ficam'];
     avisos.push(
-      `${todos} ${o} deste arquivo foram ${criados} a partir de ${dataBr(de)}: o relatório parece ter saído com filtro de data. Exporte sem filtro de período (desde o início), senão ${antigos} de fora.`,
+      `${todos} ${o} deste arquivo foram ${criados} a partir de ${dataBr(de)}: o relatório parece ter saído com filtro de data. Escolha a janela desde o início (2019) até hoje, senão ${antigos} de fora.`,
+    );
+  }
+  if ((l.tipo === 'doacoes' || l.tipo === 'doadores') && dias(ate, hoje) > 30) {
+    const [o, depois] = l.tipo === 'doacoes' ? ['As doações', 'as criadas'] : ['Os doadores', 'os cadastrados'];
+    avisos.push(
+      `${o} deste arquivo vão só até ${dataBr(ate)}: ${depois} depois disso ficaram de fora. Escolha a janela até hoje.`,
     );
   }
   return avisos;

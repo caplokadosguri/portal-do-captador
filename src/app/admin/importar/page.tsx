@@ -9,9 +9,9 @@ import { hojeIso } from '@/lib/texto';
 import { supabase } from '@/lib/supabase/cliente';
 
 const RELATORIOS: { tipo: TipoRelatorio; titulo: string; ajuda: string }[] = [
-  { tipo: 'doacoes', titulo: 'Relatório de doações', ajuda: 'Doadores, valor, frequência e data de início. Importe primeiro, exportado SEM filtro de período.' },
-  { tipo: 'cobrancas', titulo: 'Relatório de cobranças', ajuda: 'Pagamentos mês a mês e motivo de cada falha. Exporte pelo menos os últimos 6 meses.' },
-  { tipo: 'doadores', titulo: 'Relatório de doadores', ajuda: 'Aceite de contato por canal (e-mail, WhatsApp, cartas…). Exporte sem filtro de período.' },
+  { tipo: 'doacoes', titulo: 'Relatório de doações', ajuda: 'Doadores, valor, frequência e data de início. Importe primeiro. Janela: de 2019 até hoje.' },
+  { tipo: 'cobrancas', titulo: 'Relatório de cobranças', ajuda: 'Pagamentos mês a mês e motivo de cada falha. Janela: os últimos 12 meses.' },
+  { tipo: 'doadores', titulo: 'Relatório de doadores', ajuda: 'Aceite de contato por canal (e-mail, WhatsApp, cartas…). Janela: de 2019 até hoje.' },
 ];
 
 async function enviarEmLotes(tabela: string, linhas: Record<string, unknown>[], soNovas = false) {

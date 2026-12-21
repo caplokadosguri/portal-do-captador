@@ -175,7 +175,16 @@ describe('relatórios exportados com filtro de data', () => {
     expect(avisosDoPeriodo(lerRelatorio('cobrancas', csv), '2026-11-11')[0]).toMatch(/últimos 6 meses/);
     const doacoes = 'ID do doador,ID da doação,Frequência,Data de criação da doação\nP1,D1,Mensal,"1/9/2026, 10:00"\nP2,D2,Única,"30/10/2026, 21:13"';
     expect(avisosDoPeriodo(lerRelatorio('doacoes', doacoes), '2026-11-11')[0]).toMatch(/Todas as doações deste arquivo foram criadas a partir de 01\/09\/2026/);
-    const antigas = 'ID do doador,ID da doação,Frequência,Data de criação da doação\nP1,D1,Mensal,"1/9/2023, 10:00"';
+    // Formato novo (dez/2026): ";", "Aceita receber WhatsApp", "Data de cadastro do doador"; janela que termina antes de hoje.
+    const novo = '\ufeffNome do doador;E-mail;Celular;Tel. residencial;CPF;Aceita receber WhatsApp;Aceita receber mala direta;Data de cadastro do doador;ID do doador\nAna Teste;ana@exemplo.com;(12) 99999-0000;;123.456.789-09;Sim;Não;22/03/2019 10:00:00;X1\nBia Teste;;;(12) 3333-4444;111;Não;Sim;23/12/2025 09:00:00;X2';
+    const lido = lerRelatorio('doadores', novo);
+    expect(lido.colunasFaltando.join(',')).toBe('');
+    expect(lido.linhas).toHaveLength(2);
+    expect(lido.linhas[0]).toMatchObject({ id: 'X1', nome: 'Ana Teste', email: 'ana@exemplo.com', aceita_whatsapp: true, aceita_mala_direta: false, cadastrado_em: '2019-03-22' });
+    expect(lido.linhas[1]).toMatchObject({ telefone: '(12) 3333-4444', aceita_whatsapp: false });
+    expect(Object.values(lido.linhas[0]).join(' ')).not.toContain('123.456');
+    expect(avisosDoPeriodo(lido, '2026-12-21').join(' ')).toMatch(/vão só até 23\/12\/2025/);
+    const antigas = 'ID do doador,ID da doação,Frequência,Data de criação da doação\nP1,D1,Mensal,"1/9/2023, 10:00"\nP2,D2,Mensal,"5/11/2026, 10:00"';
     expect(avisosDoPeriodo(lerRelatorio('doacoes', antigas), '2026-11-11')).toEqual([]);
   });
 
