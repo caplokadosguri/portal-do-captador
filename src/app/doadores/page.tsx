@@ -10,6 +10,7 @@ import { diasAteAniversario, rotuloAniversario } from '@/lib/aniversario';
 import { Carteira, carregarCarteira, montarFileiras, VisaoDoador } from '@/lib/carteira';
 import { formatarData, formatarReais } from '@/lib/contato';
 import { exportarCarteira } from '@/lib/exportacoes';
+import { exportarRetrospectiva } from '@/lib/retrospectiva';
 import { gerarPlanilha } from '@/lib/planilha';
 import { desistiu, resumoRecuperacao, voltouAPagar } from '@/lib/recuperacao';
 import { DIAS_PARA_CONFERIR } from '@/lib/plano';
@@ -204,6 +205,11 @@ export default function Doadores() {
         <Ferramentas>
           <button type="button" className="link-botao" style={{ alignSelf: 'center' }} onClick={() => gerarPlanilha(exportarCarteira(carteira?.visoes ?? []))}>
             Baixar carteira completa (.xlsx)
+          </button>
+          <button type="button" className="link-botao" style={{ alignSelf: 'center' }}
+            title="Doadores recorrentes com tempo, meses doados no ano e dois selos, para os vídeos de retrospectiva. Sem valores nem contatos."
+            onClick={() => gerarPlanilha(exportarRetrospectiva(carteira?.visoes ?? [], Number((carteira?.hoje ?? '2026').slice(0, 4))))}>
+            Retrospectiva do ano (.xlsx)
           </button>
           <label className="campo">
             <span className="sr">Buscar doador</span>
