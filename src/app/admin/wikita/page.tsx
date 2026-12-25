@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Carregando, SemAcesso } from '@/components/Cabecalho';
 import Tela from '@/components/Tela';
+import TurmaDasFichas from '@/components/TurmaDasFichas';
 import { useMembro } from '@/lib/membro';
 import { buscarTudo, supabase } from '@/lib/supabase/cliente';
 import { apelidoSugerido, Candidato, cruzar, lerTurma, linkTurma, PessoaWikita, PRIMEIRA_TURMA, turmaCurta, ULTIMA_TURMA } from '@/lib/wikita';
@@ -104,6 +105,8 @@ export default function DoadoresDoIta() {
     <Tela membro={membro}>
       <main className="pagina pilha pagina-escura" style={{ gap: 16 }}>
         <h1 style={{ fontSize: 28 }}>Doadores do ITA</h1>
+        <TurmaDasFichas />
+        <h2 style={{ fontSize: 22, margin: '16px 0 0' }}>Pela Wikita</h2>
         <p className="suave pequeno" style={{ margin: 0 }}>
           Compara as turmas da Wikita com os doadores. Exato: nome completo igual. Provável: primeiro e último nome (pode ser homônimo).
         </p>
