@@ -211,9 +211,9 @@ export default function Doadores() {
             Baixar carteira completa (.xlsx)
           </button>
           <button type="button" className="link-botao" style={{ alignSelf: 'center' }}
-            title="Todos os doadores com número, para importar no celular da Captação. Nome no formato: Nome - Doador recorrente - R$ 30."
+            title="Todos os doadores com número, para importar no celular da Captação. Nome no formato: Nome - Doador recorrente - ATIVO (ou INADIMPLENTE / INATIVO)."
             onClick={() => {
-              const { vcf } = contatosParaCelular(carteira?.visoes ?? []);
+              const { vcf } = contatosParaCelular(carteira?.visoes ?? [], carteira?.hoje ?? new Date().toISOString().slice(0, 10));
               const url = URL.createObjectURL(new Blob([vcf], { type: 'text/vcard;charset=utf-8' }));
               const a = document.createElement('a');
               a.href = url; a.download = `Contatos doadores CASD ${(carteira?.hoje ?? '').slice(0, 10)}.vcf`;
