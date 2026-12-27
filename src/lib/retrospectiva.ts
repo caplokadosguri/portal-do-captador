@@ -276,7 +276,8 @@ function pontuaisBrutos(fichas: Ficha[], visoes: VisaoDoador[], ano: number): Li
     const origem = [...v.doacoes].filter((d) => !ehPontual(d)).sort((a, b) => (a.criada_em ?? '').localeCompare(b.criada_em ?? ''))[0];
     const campanha = !semCampanha(origem?.campanha ?? '') ? origem!.campanha!.trim() : minhas.find((f) => f.pago && !semCampanha(f.campanha))?.campanha ?? 'Doe ' + ano;
     return {
-      email, primeiroNome: primeiroNome(v.doador.nome), tratamento: v.rel?.tratamento === 'm' || v.rel?.tratamento === 'f' ? v.rel.tratamento : '',
+      email, primeiroNome: primeiroNome(v.doador.nome),
+      tratamento: v.rel?.tratamento === 'm' || v.rel?.tratamento === 'f' ? v.rel.tratamento : minhas.find((f) => f.tratamento)?.tratamento ?? '',
       ddd: dddDoTelefone(v.doador.celular) ?? dddDoTelefone(v.doador.telefone) ?? minhas.find((f) => f.ddd)?.ddd ?? null,
       campanha, valor: total, frequencia: 'unica', pago: true, criadaEm: primeiro, membro: minhas.find((f) => ehJogo(f.campanha) && f.membro)?.membro ?? '',
     };
