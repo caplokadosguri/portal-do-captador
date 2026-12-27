@@ -65,6 +65,16 @@ describe('retrospectiva', () => {
   });
 });
 
+describe('campanha de ano anterior', () => {
+  it('tira o ano quando a página é de antes do início', () => {
+    const v = visao('g', 'Gil Teste', '2025-05-16', 19, 50, { doacoes: [{ id: 'Dg', criada_em: '2025-05-16', campanha: 'Jogo dos Amigos 2022 - Doadores', valor: 50 }] } as never);
+    const w = visao('h', 'Hugo Teste', '2022-05-16', 55, 50, { doacoes: [{ id: 'Dh', criada_em: '2022-05-16', campanha: 'Jogo dos Amigos 2022 - Doadores', valor: 50 }] } as never);
+    const l = linhasRetrospectiva([v, w], 2026);
+    expect(l.find((x) => x.primeiroNome === 'Gil')?.campanha).toBe('Jogo dos Amigos');
+    expect(l.find((x) => x.primeiroNome === 'Hugo')?.campanha).toBe('Jogo dos Amigos 2022 - Doadores');
+  });
+});
+
 describe('dia especial', () => {
   it('reconhece datas fixas e móveis', async () => {
     const { diaEspecial } = await import('./retrospectiva');

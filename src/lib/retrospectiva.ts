@@ -189,6 +189,10 @@ function mensaisBrutos(visoes: VisaoDoador[], ano: number, fichas: Ficha[] = [])
     const origem = [...v.doacoes].sort((a, b) => (a.criada_em ?? '').localeCompare(b.criada_em ?? ''))[0];
     let campanha = origem?.campanha?.trim() ?? '';
     if (semCampanha(campanha)) campanha = minhas.find((f) => f.pago && !semCampanha(f.campanha))?.campanha ?? '';
+    // Página de campanha de um ano anterior ao início da doação (ex.: "Jogo dos Amigos 2022 - Doadores" para quem
+    // começou em 2025): fica só o nome, sem o ano e o que vem depois dele.
+    const anoDaCampanha = Number(campanha.match(/\b(20\d\d)\b/)?.[1] ?? 0);
+    if (anoDaCampanha && anoDaCampanha < Number(inicio.slice(0, 4))) campanha = campanha.replace(/\s*\b20\d\d\b.*$/, '').trim();
     // Quem se indicou a si mesmo (membro com o mesmo nome do doador) não ganha "Convite de".
     const achado = minhas.find((f) => ehJogo(f.campanha) && f.membro)?.membro ?? '';
     const membro = achado && achado === nomeCurto(v.doador.nome ?? '') ? '' : achado;
