@@ -91,3 +91,23 @@ describe('fichas', () => {
     expect(JSON.stringify(fichas)).not.toContain('4111');
   });
 });
+
+describe('quem parou ou está em atraso', () => {
+  // Dados inventados.
+  const cob = (id: string, meses: number[]) => meses.map((m) => ({ id: `C${id}${m}`, doacao_id: `D${id}`, vencimento: `2026-${String(m).padStart(2, '0')}-05`, pago_em: `2026-${String(m).padStart(2, '0')}-06`, competencia: `${String(m).padStart(2, '0')}/2026`, valor: 40 }));
+  const parada = (id: string, nome: string, meses: number[]) => ({
+    doador: { id: `${id}0000000-x`, nome, email: `${id}@exemplo.com`, celular: '(61) 99999-0000' }, inicio: null, plano: null, valorMensal: null, recuperado: null, rel: null, situacao: 'cancelada',
+    doacoes: [{ id: `D${id}`, criada_em: '2026-03-01', frequencia: 'Mensal', status: 'Inativa', campanha: 'Jogo dos Amigos 2026', valor: 40 }],
+    cobrancas: cob(id, meses),
+  }) as unknown as VisaoDoador;
+  it('2 meses ou mais vira mensal "parou"; 1 mês vira doação única "parou"', () => {
+    const vs = [parada('p', 'Pedro Parou', [3, 4, 5]), parada('q', 'Quel Um Mes', [6]), visao('a', 'Ana Atraso', '2024-01-01', 30, 40, { situacao: 'atraso_1' } as never)];
+    const m = linhasRetrospectiva(vs, 2026);
+    expect(m.find((x) => x.primeiroNome === 'Pedro')).toMatchObject({ situacao: 'parou', mesesComDoacao: [3, 4, 5], total: 120, tempo: '' });
+    expect(m.find((x) => x.primeiroNome === 'Ana')?.situacao).toBe('inadimplente');
+    expect(m.some((x) => x.primeiroNome === 'Quel')).toBe(false);
+    const u = linhasPontuais([], vs, 2026);
+    expect(u).toHaveLength(1);
+    expect(u[0]).toMatchObject({ primeiroNome: 'Quel', situacao: 'parou', total: 40, mesesComDoacao: [6], campanha: 'Jogo dos Amigos 2026' });
+  });
+});
