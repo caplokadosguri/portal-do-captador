@@ -11,6 +11,8 @@ import { Carteira, carregarCarteira, montarFileiras, VisaoDoador } from '@/lib/c
 import { formatarData, formatarReais } from '@/lib/contato';
 import { exportarCarteira } from '@/lib/exportacoes';
 import { exportarRetrospectiva } from '@/lib/retrospectiva';
+import { lerFichas } from '@/lib/fichas';
+import { decodificar } from '@/lib/relatorios';
 import { gerarPlanilha } from '@/lib/planilha';
 import { desistiu, resumoRecuperacao, voltouAPagar } from '@/lib/recuperacao';
 import { DIAS_PARA_CONFERIR } from '@/lib/plano';
@@ -73,6 +75,7 @@ export default function Doadores() {
   const [selecao, setSelecao] = useState<{ chave: string; ids: string[] } | null>(null);
   const [dispensando, setDispensando] = useState(false);
 
+  const [avisoRetro, setAvisoRetro] = useState<string | null>(null);
   const recarregar = useCallback(() => carregarCarteira().then(setCarteira).catch((e: Error) => setErro(e.message)), []);
   const salvou = useCallback(async () => {
     await recarregar();
@@ -206,11 +209,19 @@ export default function Doadores() {
           <button type="button" className="link-botao" style={{ alignSelf: 'center' }} onClick={() => gerarPlanilha(exportarCarteira(carteira?.visoes ?? []))}>
             Baixar carteira completa (.xlsx)
           </button>
-          <button type="button" className="link-botao" style={{ alignSelf: 'center' }}
-            title="Doadores recorrentes com tempo, meses doados no ano e dois selos, para os vídeos de retrospectiva. Sem valores nem contatos."
-            onClick={() => gerarPlanilha(exportarRetrospectiva(carteira?.visoes ?? [], Number((carteira?.hoje ?? '2026').slice(0, 4))))}>
-            Retrospectiva do ano (.xlsx)
-          </button>
+          <label className="link-botao" style={{ alignSelf: 'center', cursor: 'pointer' }}
+            title="Escolha o relatório de fichas da Trackmob (.csv). Ele é lido só neste navegador e nada é guardado. Sai a planilha dos vídeos de retrospectiva: abas Mensais e Doação única.">
+            {avisoRetro ?? 'Retrospectiva do ano (.xlsx)'}
+            <input type="file" accept=".csv,text/csv" hidden onChange={async (e) => {
+              const arquivo = e.target.files?.[0];
+              e.target.value = '';
+              if (!arquivo) return;
+              const { fichas, faltando } = lerFichas(decodificar(await arquivo.arrayBuffer()));
+              if (faltando.length) { setAvisoRetro(`Não é o relatório de fichas (falta: ${faltando.join(', ')})`); return; }
+              setAvisoRetro(null);
+              gerarPlanilha(exportarRetrospectiva(carteira?.visoes ?? [], Number((carteira?.hoje ?? '2026').slice(0, 4)), fichas));
+            }} />
+          </label>
           <label className="campo">
             <span className="sr">Buscar doador</span>
             <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por nome ou e-mail" />

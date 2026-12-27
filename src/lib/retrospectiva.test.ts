@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { linhasRetrospectiva, primeiroNome, textoDoTempo } from './retrospectiva';
+import { linhasPontuais, linhasRetrospectiva, primeiroNome, textoDoTempo } from './retrospectiva';
+import type { Ficha } from './fichas';
 import type { VisaoDoador } from './carteira';
 
 const visao = (id: string, nome: string, inicio: string, meses: number, valor: number, extra: Partial<VisaoDoador> = {}) => ({
@@ -22,20 +23,56 @@ describe('retrospectiva', () => {
     expect(primeiroNome('MARIA da silva')).toBe('Maria');
   });
 
-  it('selos por prioridade, todos com pelo menos um', () => {
+  it('selos por prioridade, no máximo dois', () => {
     const vs = [
-      visao('a', 'Ana Teste', '2019-05-01', 91, 20, { doacoes: [{ id: 'Da', criada_em: '2019-05-01', campanha: 'Jogo dos Amigos 2019' }] } as never),
+      visao('a', 'Ana Teste', '2019-05-01', 91, 20, { doacoes: [{ id: 'Da', criada_em: '2019-05-01', campanha: 'Jogo dos Amigos 2019', valor: 20 }], doador: { id: 'a0000000-x', nome: 'Ana Teste', celular: '(61) 99999-0000' } } as never),
       ...Array.from({ length: 9 }, (_, i) => visao(String(i + 1), `Pessoa${i}`, `2024-0${(i % 8) + 1}-10`, 30, 30)),
       visao('z', 'Zeca Teste', '2026-11-03', 1, 300),
     ];
     const l = linhasRetrospectiva(vs, 2026);
     const ana = l.find((x) => x.primeiroNome === 'Ana')!;
-    expect(ana).toMatchObject({ mensalDesde: 'maio de 2019', tempo: '7 anos e 7 meses', mesesNoAno: 12, selo1: 'Entre os 10% doadores mais antigos do CASD', selo2: 'Presente em todos os 12 meses de 2026' });
+    expect(ana).toMatchObject({ mensalDesde: 'maio de 2019', anoInicio: 2019, tempo: '7 anos e 7 meses', campanha: 'Jogo dos Amigos 2019', ddd: 61 });
+    expect(ana.mesesComDoacao).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(ana.selos).toEqual([{ tipo: 'ranking', pct: 10, texto: 'Entre os 10% doadores mais antigos do CASD' }]);
     const zeca = l.find((x) => x.primeiroNome === 'Zeca')!;
-    expect(zeca.selo1).toBe('Entre os 10% que mais contribuem com o CASD');
-    expect(zeca.selo2).toBe('Chegou na reta final de 2026');
-    expect(l.every((x) => x.selo1)).toBe(true);
+    expect(zeca.selos.map((s) => s.tipo)).toEqual(['ranking', 'reta_final']);
+    expect(zeca.mesesComDoacao).toEqual([11, 12]);
     expect(ana.arquivo).toBe('Ana_a0000000.mp4');
-    expect(JSON.stringify(l)).not.toMatch(/R\$|@|\d{4,}-\d{4}/);
+    expect(JSON.stringify(l)).not.toMatch(/@|\d{4,}-\d{4}/);
+  });
+
+  it('doação única vem das fichas, sem quem já é mensal', () => {
+    const f = (email: string, campanha: string, valor: number, data: string, extra: Partial<Ficha> = {}): Ficha =>
+      ({ email, primeiroNome: 'Carla', tratamento: 'f', ddd: 92, campanha, valor, frequencia: 'unica', pago: true, criadaEm: data, membro: '', ...extra });
+    const vs = [visao('a', 'Ana Teste', '2019-05-01', 91, 20, { doador: { id: 'a0000000-x', nome: 'Ana', email: 'ana@exemplo.com' } } as never)];
+    const fichas = [
+      f('carla@exemplo.com', 'Jogo dos Amigos 2026', 100, '2026-05-10', { membro: 'Pedro Souza' }),
+      f('carla@exemplo.com', 'Jogo dos Amigos 2026', 50, '2026-06-01'),
+      f('davi@exemplo.com', 'Doe 2026', 30, '2026-10-02', { primeiroNome: 'Davi', tratamento: 'm', ddd: 12 }),
+      f('ana@exemplo.com', 'Doe 2026', 30, '2026-03-02'),
+      f('eva@exemplo.com', 'Jogo dos Amigos 2026', 20, '2026-05-02', { pago: false }),
+      f('ivo@exemplo.com', 'Jogo dos Amigos 2025', 20, '2025-05-02'),
+    ];
+    const l = linhasPontuais(fichas, vs, 2026);
+    expect(l.map((x) => x.primeiroNome)).toEqual(['Carla', 'Davi']);
+    expect(l[0]).toMatchObject({ total: 150, campanha: 'Jogo dos Amigos 2026', membro: 'Pedro Souza', mesesComDoacao: [5, 6], foraDeCampanha: false, doadoresCampanha: 1 });
+    expect(l[1]).toMatchObject({ foraDeCampanha: true, ddd: 12, maisLonge: false });
+    expect(l[1].selos.map((s) => s.tipo)).toContain('reta_final');
+    expect(l[0].codigo).toMatch(/^u[0-9a-z]{7}$/);
+  });
+});
+
+describe('fichas', () => {
+  it('lê só os campos da retrospectiva', async () => {
+    const { lerFichas, nomeCurto } = await import('./fichas');
+    expect(nomeCurto('PEDRO henrique da silva')).toBe('Pedro Silva');
+    const csv = [
+      'Nome;Primerio Nome;Email;Número de Telefone;Sexo;Campanha;Número do Cartão;Valor;Frequência;Status do Pagamento;Criado em;;',
+      'Carla Teste;carla;Carla@Exemplo.com;(92) 99999-0000;Feminino;Jogo dos Amigos 2026;4111111111111111;100.0;Única;Pago;2026-05-10 10:00:00 -0300;"Turma_ITA: ; Membros_do_Jogo_dos_Amigos_Novo: PEDRO henrique souza";',
+    ].join('\n');
+    const { fichas, faltando } = lerFichas(csv);
+    expect(faltando).toEqual([]);
+    expect(fichas).toEqual([{ email: 'carla@exemplo.com', primeiroNome: 'Carla', tratamento: 'f', ddd: 92, campanha: 'Jogo dos Amigos 2026', valor: 100, frequencia: 'unica', pago: true, criadaEm: '2026-05-10', membro: 'Pedro Souza' }]);
+    expect(JSON.stringify(fichas)).not.toContain('4111');
   });
 });
