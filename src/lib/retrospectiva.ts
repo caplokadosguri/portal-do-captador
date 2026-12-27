@@ -3,7 +3,7 @@
 // do relatório de fichas lido no navegador). Sem e-mail, telefone ou documento na planilha: só o DDD.
 import type { Coluna, Exportacao } from './planilha';
 import type { VisaoDoador } from './carteira';
-import type { Ficha } from './fichas';
+import { nomeCurto, type Ficha } from './fichas';
 import { dddDoTelefone, ESTADO_COM_PREPOSICAO, kmAteSJC, ufDoDDD } from './ddd';
 import { desistiu } from './recuperacao';
 import { ehPontual } from './situacao';
@@ -189,7 +189,9 @@ function mensaisBrutos(visoes: VisaoDoador[], ano: number, fichas: Ficha[] = [])
     const origem = [...v.doacoes].sort((a, b) => (a.criada_em ?? '').localeCompare(b.criada_em ?? ''))[0];
     let campanha = origem?.campanha?.trim() ?? '';
     if (semCampanha(campanha)) campanha = minhas.find((f) => f.pago && !semCampanha(f.campanha))?.campanha ?? '';
-    const membro = minhas.find((f) => ehJogo(f.campanha) && f.membro)?.membro ?? '';
+    // Quem se indicou a si mesmo (membro com o mesmo nome do doador) não ganha "Convite de".
+    const achado = minhas.find((f) => ehJogo(f.campanha) && f.membro)?.membro ?? '';
+    const membro = achado && achado === nomeCurto(v.doador.nome ?? '') ? '' : achado;
     const comecouComUnica = minhas.some((f) => f.pago && f.frequencia === 'unica' && f.criadaEm <= inicio);
 
     const voltou = !!v.recuperado && !desistiu(v.recuperado) && v.recuperado.recuperado_em.startsWith(String(ano));
