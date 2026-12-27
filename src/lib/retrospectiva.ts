@@ -76,7 +76,6 @@ export function linhasRetrospectiva(visoes: VisaoDoador[], ano: number): LinhaRe
         pagos >= 12 && `Presente em todos os 12 meses de ${ano}`,
         recuperadoNoAno && `Voltou para o CASD em ${ano}`,
         jogo && `Chegou pelo Jogo dos Amigos ${jogo}`,
-        rel?.iteano && (rel.turma_ita ? `Do ITA para o CASD · ${rel.turma_ita}` : 'Do ITA para o CASD'),
         inicio >= `${ano}-10-01` && `Chegou na reta final de ${ano}`,
         inicio >= `${ano}-01-01` && inicio < `${ano}-10-01` && `Primeiro ano com o CASD`,
         pagos > 0 && `${pagos} ${pagos === 1 ? 'mês' : 'meses'} com o CASD em ${ano}`,
