@@ -7,7 +7,7 @@ import type { Ficha } from './fichas';
 import { dddDoTelefone, kmAteSJC } from './ddd';
 import { desistiu } from './recuperacao';
 
-export type TipoSelo = 'ranking' | 'voltou' | 'reta_final' | 'primeiro_ano';
+export type TipoSelo = 'ranking' | 'voltou' | 'reta_final' | 'primeiro_ano' | 'cedo' | 'fim_campanha' | 'de_casa';
 export interface Selo { tipo: TipoSelo; texto: string; pct?: number; mes?: number }
 
 interface LinhaBase {
@@ -32,6 +32,9 @@ export interface LinhaRetrospectiva extends LinhaBase {
 export interface LinhaPontual extends LinhaBase {
   foraDeCampanha: boolean;
   doadoresCampanha: number;
+  /** dd/mm do começo e do fim da campanha (sem os 2% de doações mais fora da curva de cada ponta). */
+  campanhaInicio: string;
+  campanhaFim: string;
 }
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -170,8 +173,34 @@ export function linhasPontuais(fichas: Ficha[], visoes: VisaoDoador[], ano: numb
   const porCampanha = new Map<string, Set<string>>();
   for (const f of doAno) porCampanha.set(f.campanha, (porCampanha.get(f.campanha) ?? new Set()).add(f.email));
 
+  // Momento de cada doação dentro da campanha: posição na fila de doações (0 = a primeira, 1 = a última).
+  const datasDa = new Map<string, string[]>();
+  for (const f of doAno) datasDa.set(f.campanha, [...(datasDa.get(f.campanha) ?? []), f.criadaEm]);
+  for (const l of datasDa.values()) l.sort();
+  const posicaoNa = (campanha: string, data: string) => {
+    const l = datasDa.get(campanha) ?? [];
+    if (l.length < 2) return null;
+    // Empates (mesmo dia) ficam no meio do grupo do dia.
+    const antes = l.filter((x) => x < data).length, iguais = l.filter((x) => x === data).length;
+    return (antes + (iguais - 1) / 2) / (l.length - 1);
+  };
+  const ddmm = (iso: string | undefined) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '');
+  const janela = (campanha: string) => {
+    const l = datasDa.get(campanha) ?? [];
+    return { inicio: ddmm(l[Math.floor(l.length * 0.02)]), fim: ddmm(l[Math.max(0, Math.ceil(l.length * 0.98) - 1)]) };
+  };
+
   const grupos = porEmail(doAno.filter((f) => f.frequencia === 'unica' && !mensais.has(f.email)));
-  const linhas: LinhaPontual[] = [...grupos.entries()].map(([email, lista]) => {
+  // 15% primeiras doações da campanha = "chegou cedo"; 15% últimas = "reta final da campanha".
+  // A reta final do ano (a partir de outubro) só entra quando não há a da campanha.
+  const momento = (comCampanha: Ficha | undefined, campanha: string, primeira: Ficha): Selo[] => {
+    const f = comCampanha ?? primeira;
+    const pos = comCampanha ? posicaoNa(campanha, f.criadaEm) : null;
+    if (pos !== null && pos <= 0.15) return [{ tipo: 'cedo', pct: Math.round(pos * 100), texto: `Entre os primeiros a doar no ${campanha}` }];
+    if (pos !== null && pos >= 0.85) return [{ tipo: 'fim_campanha', pct: Math.round(pos * 100), texto: `Chegou na reta final do ${campanha}` }];
+    return primeira.criadaEm >= `${ano}-10-01` ? [{ tipo: 'reta_final', texto: `Chegou na reta final de ${ano}` }] : [];
+  };
+  const linhas: (LinhaPontual & { email?: string })[] = [...grupos.entries()].map(([email, lista]) => {
     const primeira = lista[0];
     const nome = lista.find((f) => f.primeiroNome)?.primeiroNome || 'Você';
     const id = idDoPortal.get(email);
@@ -180,6 +209,7 @@ export function linhasPontuais(fichas: Ficha[], visoes: VisaoDoador[], ano: numb
     const comCampanha = lista.find((f) => !semCampanha(f.campanha));
     const campanha = (comCampanha ?? primeira).campanha;
     return {
+      email,
       codigo,
       primeiroNome: nome,
       tratamento: lista.find((f) => f.tratamento)?.tratamento ?? '',
@@ -191,14 +221,25 @@ export function linhasPontuais(fichas: Ficha[], visoes: VisaoDoador[], ano: numb
       membro: lista.find((f) => f.membro)?.membro ?? '',
       ddd: lista.find((f) => f.ddd)?.ddd ?? null,
       maisLonge: false,
-      selos: primeira.criadaEm >= `${ano}-10-01` ? [{ tipo: 'reta_final' as const, texto: `Chegou na reta final de ${ano}` }] : [],
+      campanhaInicio: comCampanha ? janela(campanha).inicio : '',
+      campanhaFim: comCampanha ? janela(campanha).fim : '',
+      selos: momento(comCampanha, campanha, primeira),
       arquivo: nomeDoArquivo(nome, codigo),
     };
   });
+  // Por último, a história com o CASD: primeira doação da vida ou "já é de casa" (doou em anos anteriores).
+  const anosDe = new Map<string, Set<number>>();
+  for (const f of fichas) if (f.pago && f.criadaEm < `${ano}-01-01`) anosDe.set(f.email, (anosDe.get(f.email) ?? new Set()).add(Number(f.criadaEm.slice(0, 4))));
+  for (const l of linhas) {
+    const anos = [...(anosDe.get(l.email ?? '') ?? [])].filter((a) => a >= 2015).sort();
+    if (!anos.length) l.selos.push({ tipo: 'primeiro_ano', texto: 'Primeira doação ao CASD' });
+    else l.selos.push({ tipo: 'de_casa', texto: `Doou também em ${anos.length > 1 ? `${anos.slice(0, -1).join(', ')} e ${anos[anos.length - 1]}` : anos[0]}` });
+  }
   const corte = corteDoTopo(linhas.map((l) => l.total));
   for (const l of linhas) if (l.total > corte) l.selos.unshift({ tipo: 'ranking', pct: 10, texto: `Entre os 10% que mais doaram ao CASD em ${ano}` });
   for (const l of linhas) l.selos = l.selos.slice(0, 2);
   marcarMaisLonge(linhas);
+  for (const l of linhas) delete l.email; // o e-mail não vai para a planilha
   return linhas.sort((a, b) => a.primeiroNome.localeCompare(b.primeiroNome, 'pt-BR'));
 }
 
@@ -240,6 +281,8 @@ const COLUNAS_PONTUAIS: Coluna<LinhaPontual>[] = [
   ...colunasComuns<LinhaPontual>(),
   { titulo: 'Fora de campanha', valor: (l) => simNao(l.foraDeCampanha) },
   { titulo: 'Doadores da campanha', tipo: 'numero', valor: (l) => l.doadoresCampanha },
+  { titulo: 'Início da campanha', valor: (l) => l.campanhaInicio },
+  { titulo: 'Fim da campanha', valor: (l) => l.campanhaFim },
   ...colunasSelos<LinhaPontual>(),
   { titulo: 'Arquivo do vídeo', largura: 24, valor: (l) => l.arquivo },
 ];

@@ -12,6 +12,7 @@ import { formatarData, formatarReais } from '@/lib/contato';
 import { exportarCarteira } from '@/lib/exportacoes';
 import { exportarRetrospectiva } from '@/lib/retrospectiva';
 import { lerFichas } from '@/lib/fichas';
+import { contatosParaCelular } from '@/lib/contatosCelular';
 import { decodificar } from '@/lib/relatorios';
 import { gerarPlanilha } from '@/lib/planilha';
 import { desistiu, resumoRecuperacao, voltouAPagar } from '@/lib/recuperacao';
@@ -208,6 +209,18 @@ export default function Doadores() {
         <Ferramentas>
           <button type="button" className="link-botao" style={{ alignSelf: 'center' }} onClick={() => gerarPlanilha(exportarCarteira(carteira?.visoes ?? []))}>
             Baixar carteira completa (.xlsx)
+          </button>
+          <button type="button" className="link-botao" style={{ alignSelf: 'center' }}
+            title="Todos os doadores com número, para importar no celular da Captação. Nome no formato: Nome - Doador recorrente - R$ 30."
+            onClick={() => {
+              const { vcf } = contatosParaCelular(carteira?.visoes ?? []);
+              const url = URL.createObjectURL(new Blob([vcf], { type: 'text/vcard;charset=utf-8' }));
+              const a = document.createElement('a');
+              a.href = url; a.download = `Contatos doadores CASD ${(carteira?.hoje ?? '').slice(0, 10)}.vcf`;
+              document.body.appendChild(a); a.click(); a.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 2000);
+            }}>
+            Contatos para o celular (.vcf)
           </button>
           <label className="link-botao" style={{ alignSelf: 'center', cursor: 'pointer' }}
             title="Escolha o relatório de fichas da Trackmob (.csv). Ele é lido só neste navegador e nada é guardado. Sai a planilha dos vídeos de retrospectiva: abas Mensais e Doação única.">
