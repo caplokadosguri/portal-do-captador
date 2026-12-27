@@ -4,11 +4,13 @@
 import type { Coluna, Exportacao } from './planilha';
 import type { VisaoDoador } from './carteira';
 import type { Ficha } from './fichas';
-import { dddDoTelefone, kmAteSJC } from './ddd';
+import { dddDoTelefone, ESTADO_COM_PREPOSICAO, kmAteSJC, ufDoDDD } from './ddd';
 import { desistiu } from './recuperacao';
 
-export type TipoSelo = 'ranking' | 'voltou' | 'reta_final' | 'primeiro_ano' | 'cedo' | 'fim_campanha' | 'de_casa';
-export interface Selo { tipo: TipoSelo; texto: string; pct?: number; mes?: number }
+export type TipoSelo = 'ranking' | 'voltou' | 'reta_final' | 'primeiro_ano' | 'cedo' | 'fim_campanha' | 'de_casa'
+  | 'aniversario' | 'dia_especial' | 'estado_raro';
+/** pct: % do ranking, posição na campanha (0–100), anos do aniversário ou dia do dia especial. mes: mês da volta ou do dia especial. */
+export interface Selo { tipo: TipoSelo; texto: string; pct?: number; mes?: number; prio?: number }
 
 interface LinhaBase {
   codigo: string;
@@ -45,6 +47,50 @@ export function textoDoTempo(meses: number): string {
   const a = anos ? `${anos} ${anos === 1 ? 'ano' : 'anos'}` : '';
   const m = resto ? `${resto} ${resto === 1 ? 'mês' : 'meses'}` : '';
   return [a, m].filter(Boolean).join(' e ');
+}
+
+/** Data simbólica (AAAA-MM-DD) → nome do dia, ou null. */
+export function diaEspecial(iso: string): string | null {
+  const [a, m, d] = iso.split('-').map(Number);
+  if (!a || !m || !d) return null;
+  const fixos: Record<string, string> = {
+    '01-01': 'primeiro dia do ano', '08-11': 'Dia do Estudante', '10-12': 'Dia das Crianças', '10-15': 'Dia do Professor',
+    '12-24': 'véspera de Natal', '12-25': 'Natal',
+  };
+  const fixo = fixos[iso.slice(5, 10)];
+  if (fixo) return fixo;
+  const domingo = (mes: number, n: number) => { const p = new Date(Date.UTC(a, mes - 1, 1)).getUTCDay(); return 1 + ((7 - p) % 7) + 7 * (n - 1); };
+  if (m === 5 && d === domingo(5, 2)) return 'Dia das Mães';
+  if (m === 8 && d === domingo(8, 2)) return 'Dia dos Pais';
+  // Dia de Doar: a terça depois da 4ª quinta-feira de novembro.
+  const q1 = new Date(Date.UTC(a, 10, 1)).getUTCDay(), quinta4 = 1 + ((4 - q1 + 7) % 7) + 21;
+  const doar = new Date(Date.UTC(a, 10, quinta4 + 5));
+  if (m === doar.getUTCMonth() + 1 && d === doar.getUTCDate()) return 'Dia de Doar';
+  return null;
+}
+
+const comArtigo = (dia: string) => (/^(primeiro|véspera)/.test(dia) ? `no ${dia}`.replace('no véspera', 'na véspera') : dia === 'Natal' ? 'no Natal' : `no ${dia}`);
+function seloDia(iso: string, verbo: string, prio: number): Selo | false {
+  const dia = diaEspecial(iso);
+  return !!dia && { tipo: 'dia_especial', texto: `${verbo} ${comArtigo(dia)}`, pct: Number(iso.slice(8, 10)), mes: Number(iso.slice(5, 7)), prio };
+}
+
+/** Estado com poucos doadores (até 5, fora SP): "Uma das só 3 pessoas que doaram do Amazonas". */
+function adicionarEstadoRaro(linhas: LinhaBase[], prio: (l: LinhaBase) => number) {
+  const conta = new Map<string, number>();
+  for (const l of linhas) { const uf = ufDoDDD(l.ddd); if (uf) conta.set(uf, (conta.get(uf) ?? 0) + 1); }
+  for (const l of linhas) {
+    const uf = ufDoDDD(l.ddd), n = uf ? conta.get(uf)! : 0;
+    if (!uf || uf === 'sp' || n > 5) continue;
+    const estado = ESTADO_COM_PREPOSICAO[uf];
+    l.selos.push({ tipo: 'estado_raro', prio: prio(l), pct: n,
+      texto: n === 1 ? `A única pessoa que doou ${estado}` : `Uma das só ${n} pessoas que doaram ${estado}` });
+  }
+}
+
+/** Ordena por prioridade e fica com os dois primeiros. */
+function fecharSelos(linhas: LinhaBase[]) {
+  for (const l of linhas) l.selos = [...l.selos].sort((a, b) => (a.prio ?? 99) - (b.prio ?? 99)).slice(0, 2).map((x) => { const { prio, ...resto } = x; void prio; return resto; });
 }
 
 const semAcento = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -101,7 +147,7 @@ function marcarMaisLonge<T extends { ddd: number | null; maisLonge: boolean }>(l
  * 10% mais antigos, 10% que mais contribuem, 25% mais antigos, voltou no ano, reta final (entrou a partir de
  * outubro), primeiro ano. "12 de 12 meses" e "Jogo dos Amigos" já aparecem no calendário e no ingresso.
  */
-export function linhasRetrospectiva(visoes: VisaoDoador[], ano: number, fichas: Ficha[] = []): LinhaRetrospectiva[] {
+function mensaisBrutos(visoes: VisaoDoador[], ano: number, fichas: Ficha[] = []): LinhaRetrospectiva[] {
   const fimDoAno = `${ano}-12-31`;
   const alvo = visoes.filter((v) => v.inicio && v.plano && v.inicio <= fimDoAno && !desistiu(v.recuperado));
   const antiguidade = posicoes(alvo.map((v) => ({ id: v.doador.id, inicio: v.inicio! })));
@@ -125,13 +171,17 @@ export function linhasRetrospectiva(visoes: VisaoDoador[], ano: number, fichas: 
     const comecouComUnica = minhas.some((f) => f.pago && f.frequencia === 'unica' && f.criadaEm <= inicio);
 
     const voltou = !!v.recuperado && !desistiu(v.recuperado) && v.recuperado.recuperado_em.startsWith(String(ano));
+    const anosNoAno = ano - Number(inicio.slice(0, 4));
     const selos: (Selo | false)[] = [
-      pos <= 0.1 && { tipo: 'ranking', pct: 10, texto: 'Entre os 10% doadores mais antigos do CASD' },
-      (v.valorMensal ?? 0) > corteValor && { tipo: 'ranking', pct: 10, texto: 'Entre os 10% que mais contribuem com o CASD' },
-      pos > 0.1 && pos <= 0.25 && { tipo: 'ranking', pct: 25, texto: 'Entre os 25% doadores mais antigos do CASD' },
-      voltou && { tipo: 'voltou', mes: Number(v.recuperado!.recuperado_em.slice(5, 7)), texto: `Voltou para o CASD em ${ano}` },
-      inicio >= `${ano}-10-01` && { tipo: 'reta_final', texto: `Chegou na reta final de ${ano}` },
-      inicio >= `${ano}-01-01` && inicio < `${ano}-10-01` && { tipo: 'primeiro_ano', texto: 'Primeiro ano com o CASD' },
+      pos <= 0.1 && { tipo: 'ranking', pct: 10, texto: 'Entre os 10% doadores mais antigos do CASD', prio: 1 },
+      (v.valorMensal ?? 0) > corteValor && { tipo: 'ranking', pct: 10, texto: 'Entre os 10% que mais contribuem com o CASD', prio: 2 },
+      pos > 0.1 && pos <= 0.25 && { tipo: 'ranking', pct: 25, texto: 'Entre os 25% doadores mais antigos do CASD', prio: 3 },
+      voltou && { tipo: 'voltou', mes: Number(v.recuperado!.recuperado_em.slice(5, 7)), texto: `Voltou para o CASD em ${ano}`, prio: 4 },
+      inicio >= `${ano}-10-01` && { tipo: 'reta_final', texto: `Chegou na reta final de ${ano}`, prio: 5 },
+      inicio >= `${ano}-01-01` && inicio < `${ano}-10-01` && { tipo: 'primeiro_ano', texto: 'Primeiro ano com o CASD', prio: 6 },
+      seloDia(inicio, 'Começou a doar', 7),
+      // prio 8: estado raro (depois de juntar todo mundo)
+      anosNoAno >= 1 && { tipo: 'aniversario', pct: anosNoAno, texto: `Completou ${anosNoAno} ${anosNoAno === 1 ? 'ano' : 'anos'} com o CASD em ${ano}`, prio: 9 },
     ];
 
     const d = new Date(`${inicio}T12:00:00Z`);
@@ -151,7 +201,7 @@ export function linhasRetrospectiva(visoes: VisaoDoador[], ano: number, fichas: 
       ddd: dddDoTelefone(v.doador.celular) ?? dddDoTelefone(v.doador.telefone) ?? minhas.find((f) => f.ddd)?.ddd ?? null,
       maisLonge: false,
       comecouComUnica,
-      selos: selos.filter((s): s is Selo => !!s).slice(0, 2),
+      selos: selos.filter((s): s is Selo => !!s),
       arquivo: nomeDoArquivo(nome, codigo),
     };
   });
@@ -163,7 +213,7 @@ export function linhasRetrospectiva(visoes: VisaoDoador[], ano: number, fichas: 
  * Doação única no ano, pelo relatório de fichas (pagas). Quem também é mensal fica só na aba Mensais.
  * Selos: 10% que mais doaram no ano e reta final (primeira doação a partir de outubro).
  */
-export function linhasPontuais(fichas: Ficha[], visoes: VisaoDoador[], ano: number): LinhaPontual[] {
+function pontuaisBrutos(fichas: Ficha[], visoes: VisaoDoador[], ano: number): LinhaPontual[] {
   const doAno = fichas.filter((f) => f.pago && f.criadaEm.startsWith(String(ano)));
   const mensais = new Set(
     visoes.filter((v) => v.inicio && v.plano && !desistiu(v.recuperado))
@@ -196,9 +246,11 @@ export function linhasPontuais(fichas: Ficha[], visoes: VisaoDoador[], ano: numb
   const momento = (comCampanha: Ficha | undefined, campanha: string, primeira: Ficha): Selo[] => {
     const f = comCampanha ?? primeira;
     const pos = comCampanha ? posicaoNa(campanha, f.criadaEm) : null;
-    if (pos !== null && pos <= 0.15) return [{ tipo: 'cedo', pct: Math.round(pos * 100), texto: `Entre os primeiros a doar no ${campanha}` }];
-    if (pos !== null && pos >= 0.85) return [{ tipo: 'fim_campanha', pct: Math.round(pos * 100), texto: `Chegou na reta final do ${campanha}` }];
-    return primeira.criadaEm >= `${ano}-10-01` ? [{ tipo: 'reta_final', texto: `Chegou na reta final de ${ano}` }] : [];
+    const dia = seloDia(f.criadaEm, 'Doou', 5);
+    const extra: Selo[] = dia ? [dia] : [];
+    if (pos !== null && pos <= 0.15) return [{ tipo: 'cedo', pct: Math.round(pos * 100), texto: `Entre os primeiros a doar no ${campanha}`, prio: 3 }, ...extra];
+    if (pos !== null && pos >= 0.85) return [{ tipo: 'fim_campanha', pct: Math.round(pos * 100), texto: `Chegou na reta final do ${campanha}`, prio: 3 }, ...extra];
+    return [...(primeira.criadaEm >= `${ano}-10-01` ? [{ tipo: 'reta_final' as const, texto: `Chegou na reta final de ${ano}`, prio: 4 }] : []), ...extra];
   };
   const linhas: (LinhaPontual & { email?: string })[] = [...grupos.entries()].map(([email, lista]) => {
     const primeira = lista[0];
@@ -232,12 +284,19 @@ export function linhasPontuais(fichas: Ficha[], visoes: VisaoDoador[], ano: numb
   for (const f of fichas) if (f.pago && f.criadaEm < `${ano}-01-01`) anosDe.set(f.email, (anosDe.get(f.email) ?? new Set()).add(Number(f.criadaEm.slice(0, 4))));
   for (const l of linhas) {
     const anos = [...(anosDe.get(l.email ?? '') ?? [])].filter((a) => a >= 2015).sort();
-    if (!anos.length) l.selos.push({ tipo: 'primeiro_ano', texto: 'Primeira doação ao CASD' });
-    else l.selos.push({ tipo: 'de_casa', texto: `Doou também em ${anos.length > 1 ? `${anos.slice(0, -1).join(', ')} e ${anos[anos.length - 1]}` : anos[0]}` });
+    if (!anos.length) l.selos.push({ tipo: 'primeiro_ano', texto: 'Primeira doação ao CASD', prio: 7 });
+    else l.selos.push({ tipo: 'de_casa', prio: 7, texto: `Doou também em ${anos.length > 1 ? `${anos.slice(0, -1).join(', ')} e ${anos[anos.length - 1]}` : anos[0]}` });
   }
   const corte = corteDoTopo(linhas.map((l) => l.total));
-  for (const l of linhas) if (l.total > corte) l.selos.unshift({ tipo: 'ranking', pct: 10, texto: `Entre os 10% que mais doaram ao CASD em ${ano}` });
-  for (const l of linhas) l.selos = l.selos.slice(0, 2);
+  for (const l of linhas) if (l.total > corte) l.selos.push({ tipo: 'ranking', pct: 10, texto: `Entre os 10% que mais doaram ao CASD em ${ano}`, prio: 1 });
+  // 25% que mais doaram dentro da mesma campanha (quando já não está nos 10% do ano).
+  const porCamp = new Map<string, number[]>();
+  for (const l of linhas) if (!l.foraDeCampanha) porCamp.set(l.campanha, [...(porCamp.get(l.campanha) ?? []), l.total]);
+  const cortes = new Map([...porCamp].map(([c, v]) => [c, corteDoTopo(v, 0.25)]));
+  for (const l of linhas) {
+    if (l.foraDeCampanha || l.total > corte || (porCamp.get(l.campanha)?.length ?? 0) < 8) continue;
+    if (l.total > (cortes.get(l.campanha) ?? Infinity)) l.selos.push({ tipo: 'ranking', pct: 25, texto: `Entre os 25% que mais doaram no ${l.campanha}`, prio: 2 });
+  }
   marcarMaisLonge(linhas);
   for (const l of linhas) delete l.email; // o e-mail não vai para a planilha
   return linhas.sort((a, b) => a.primeiroNome.localeCompare(b.primeiroNome, 'pt-BR'));
@@ -287,8 +346,21 @@ const COLUNAS_PONTUAIS: Coluna<LinhaPontual>[] = [
   { titulo: 'Arquivo do vídeo', largura: 24, valor: (l) => l.arquivo },
 ];
 
+/** As duas abas com os selos fechados (o estado raro conta mensais e doação única juntos). */
+export function retrospectivaCompleta(visoes: VisaoDoador[], ano: number, fichas: Ficha[] = []) {
+  const mensais = mensaisBrutos(visoes, ano, fichas);
+  const pontuais = fichas.length ? pontuaisBrutos(fichas, visoes, ano) : [];
+  adicionarEstadoRaro([...mensais, ...pontuais], (l) => ('foraDeCampanha' in l ? 6 : 8));
+  fecharSelos(mensais);
+  fecharSelos(pontuais);
+  return { mensais, pontuais };
+}
+export const linhasRetrospectiva = (visoes: VisaoDoador[], ano: number, fichas: Ficha[] = []) => retrospectivaCompleta(visoes, ano, fichas).mensais;
+export const linhasPontuais = (fichas: Ficha[], visoes: VisaoDoador[], ano: number) => retrospectivaCompleta(visoes.length ? visoes : [], ano, fichas).pontuais;
+
 export function exportarRetrospectiva(visoes: VisaoDoador[], ano: number, fichas: Ficha[] = []): Exportacao {
-  const abas: Exportacao['abas'] = [{ aba: 'Mensais', colunas: COLUNAS_MENSAIS, itens: linhasRetrospectiva(visoes, ano, fichas) }];
-  if (fichas.length) abas.push({ aba: 'Doação única', colunas: COLUNAS_PONTUAIS, itens: linhasPontuais(fichas, visoes, ano) });
+  const { mensais, pontuais } = retrospectivaCompleta(visoes, ano, fichas);
+  const abas: Exportacao['abas'] = [{ aba: 'Mensais', colunas: COLUNAS_MENSAIS, itens: mensais }];
+  if (fichas.length) abas.push({ aba: 'Doação única', colunas: COLUNAS_PONTUAIS, itens: pontuais });
   return { setor: 'doadores', nome: `Retrospectiva ${ano}`, abas };
 }

@@ -33,7 +33,10 @@ describe('retrospectiva', () => {
     const ana = l.find((x) => x.primeiroNome === 'Ana')!;
     expect(ana).toMatchObject({ mensalDesde: 'maio de 2019', anoInicio: 2019, tempo: '7 anos e 7 meses', campanha: 'Jogo dos Amigos 2019', ddd: 61 });
     expect(ana.mesesComDoacao).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-    expect(ana.selos).toEqual([{ tipo: 'ranking', pct: 10, texto: 'Entre os 10% doadores mais antigos do CASD' }]);
+    expect(ana.selos).toEqual([
+      { tipo: 'ranking', pct: 10, texto: 'Entre os 10% doadores mais antigos do CASD' },
+      { tipo: 'estado_raro', pct: 1, texto: 'A única pessoa que doou do Distrito Federal' },
+    ]);
     const zeca = l.find((x) => x.primeiroNome === 'Zeca')!;
     expect(zeca.selos.map((s) => s.tipo)).toEqual(['ranking', 'reta_final']);
     expect(zeca.mesesComDoacao).toEqual([11, 12]);
@@ -59,6 +62,18 @@ describe('retrospectiva', () => {
     expect(l[1]).toMatchObject({ foraDeCampanha: true, ddd: 12, maisLonge: false });
     expect(l[1].selos.map((s) => s.tipo)).toContain('reta_final');
     expect(l[0].codigo).toMatch(/^u[0-9a-z]{7}$/);
+  });
+});
+
+describe('dia especial', () => {
+  it('reconhece datas fixas e móveis', async () => {
+    const { diaEspecial } = await import('./retrospectiva');
+    expect(diaEspecial('2026-05-10')).toBe('Dia das Mães');
+    expect(diaEspecial('2026-08-09')).toBe('Dia dos Pais');
+    expect(diaEspecial('2026-12-01')).toBe('Dia de Doar');
+    expect(diaEspecial('2025-12-02')).toBe('Dia de Doar');
+    expect(diaEspecial('2026-10-12')).toBe('Dia das Crianças');
+    expect(diaEspecial('2026-05-11')).toBeNull();
   });
 });
 
