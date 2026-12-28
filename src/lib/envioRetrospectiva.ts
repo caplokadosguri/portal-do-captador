@@ -1,5 +1,5 @@
 // Lista de envio da retrospectiva: quem recebe em cada dia, na mesma ordem e divisão do script dos vídeos
-// (todos os mensais e depois a doação única, em ordem alfabética; --dia 1, 2 e 3 = cada terço).
+// (todos os mensais e depois a doação única, em ordem alfabética; --dia 1 e 2 = cada metade).
 // Traz o nome completo, o número, um link que abre a conversa no WhatsApp e a mensagem de cada um. Só para a Captação:
 // esta planilha NÃO vai para o Claude que gera os vídeos.
 import type { VisaoDoador } from './carteira';
@@ -8,13 +8,20 @@ import type { Ficha } from './fichas';
 import { formatarCelular, numeroParaWhatsApp, telefoneInternacional } from './contato';
 import { retrospectivaCompleta } from './retrospectiva';
 
-export function mensagemDeEnvio(tipo: 'mensal' | 'pontual', situacao: string, nome: string): string {
-  const oi = `Oi, ${nome || 'tudo bem'}! Aqui é o Rafael, diretor de Captação do CASD.`;
-  if (tipo === 'mensal' && situacao === 'em dia')
-    return `${oi} Preparamos um vídeo só seu, com a sua história com a gente em 2026. Logo abaixo vai o nosso Relatório Anual, com tudo o que a sua doação ajudou a construir neste ano. Obrigado por estar com a gente todo mês. Que 2027 venha com ainda mais sonhos realizados!`;
-  if (tipo === 'mensal')
-    return `${oi} Preparamos um vídeo só seu, com a sua parte na nossa história em 2026, e logo abaixo vai o Relatório Anual. Cada mês em que você esteve com a gente fez diferença para os nossos alunos. Se a doação parou por causa do cartão, ou se quiser voltar em 2027, é só me responder aqui que eu te ajudo. Obrigado por tudo!`;
-  return `${oi} Você fez parte do nosso 2026, e preparamos um vídeo só seu para agradecer. Logo abaixo vai o Relatório Anual, com o que conquistamos juntos neste ano. Muito obrigado por acreditar no CASD!`;
+/** Saudação + apresentação (a saudação vem da fórmula da planilha, pela hora em que ela é aberta). */
+export function apresentacao(nome: string, saudacao = 'Boa tarde'): string {
+  return `${saudacao}, ${nome ? `${nome}, ` : ''}tudo bem? Me chamo Rafael e sou o diretor de captação do CASD, esse é o nosso novo número de contato.`;
+}
+
+export function textoDoVideo(tratamento: string, ano = 2026): string {
+  const doador = tratamento === 'f' ? 'doadora' : tratamento === 'm' ? 'doador' : 'doador(a)';
+  return `Para finalizar o ano com chave de ouro e como forma de agradecimento pelo seu apoio ao longo de ${ano}, queremos recordar com você tudo o que foi feito no CASD ao longo desses 12 meses e como você foi parte essencial disso.\n\nPor isso, fizemos um vídeo de retrospectiva do seu ano como ${doador} e produzimos a nossa revista anual, para mostrar para onde seu apoio foi.`;
+}
+
+/** Depois do vídeo e da revista: a mesma frase final do vídeo. */
+export function mensagemFinal(situacao: string, ano = 2026): string {
+  const fim = situacao === 'em dia' ? 'continuar contando com você' : situacao === 'inadimplente' || situacao === 'parou' ? 'poder voltar a contar com você' : 'poder contar com você';
+  return `Em nome de todo o CASD, esperamos ${fim} em ${ano + 1}.`;
 }
 
 export interface LinhaEnvio {
@@ -26,7 +33,10 @@ export interface LinhaEnvio {
   whatsapp: string;
   aceitaWhatsapp: string;
   link: string;
-  mensagem: string;
+  primeiroNome: string;
+  mensagem1: string;
+  mensagem2: string;
+  mensagem3: string;
   arquivo: string;
 }
 
@@ -39,13 +49,12 @@ export function listaDeEnvio(visoes: VisaoDoador[], ano: number, fichas: Ficha[]
     ...mensais.map((l) => ({ l, tipo: 'mensal' as const, email: '' })),
     ...pontuais.map((l) => ({ l, tipo: 'pontual' as const, email: (l as { email?: string }).email ?? '' })),
   ];
-  const tam = Math.max(1, Math.ceil(todos.length / 3));
+  const tam = Math.max(1, Math.ceil(todos.length / 2));
   return todos.map(({ l, tipo, email }, i) => {
     const v = porCodigo.get(l.codigo);
     const minhas = fichasDe.get(email) ?? [];
     const cadastros = v ? [v.doador, ...(v.vinculados ?? [])] : [];
     const numero = cadastros.map((d) => numeroParaWhatsApp(d)).find(Boolean) ?? minhas.map((f) => f.telefone).find(Boolean) ?? null;
-    const mensagem = mensagemDeEnvio(tipo, l.situacao, l.primeiroNome);
     const aceita = v?.doador.aceita_whatsapp;
     return {
       dia: Math.floor(i / tam) + 1,
@@ -56,7 +65,10 @@ export function listaDeEnvio(visoes: VisaoDoador[], ano: number, fichas: Ficha[]
       whatsapp: formatarCelular(numero) ?? '',
       aceitaWhatsapp: aceita === false ? 'não' : aceita ? 'sim' : '?',
       link: telefoneInternacional(numero) ? `https://wa.me/${telefoneInternacional(numero)}` : '',
-      mensagem,
+      primeiroNome: l.primeiroNome,
+      mensagem1: apresentacao(l.primeiroNome),
+      mensagem2: textoDoVideo(l.tratamento, ano),
+      mensagem3: mensagemFinal(l.situacao, ano),
       arquivo: l.arquivo,
     };
   });
@@ -76,10 +88,18 @@ const COLUNAS: Coluna<LinhaEnvio>[] = [
   { titulo: 'Abrir conversa', largura: 16, valor: (l) => (l.link ? 'Abrir' : ''), formula: (ref) => (ref('Link') ? `IF(${ref('Link')}="","",HYPERLINK(${ref('Link')},"Abrir"))` : null) },
   { titulo: 'Arquivo do vídeo', largura: 26, valor: (l) => l.arquivo },
   { titulo: 'Enviado', valor: () => '' },
-  { titulo: 'Mensagem', largura: 60, valor: (l) => l.mensagem },
+  // 1 e 2 antes do vídeo e da revista; 3 depois. A saudação muda com a hora em que a planilha é aberta.
+  { titulo: 'Primeiro nome', largura: 14, valor: (l) => l.primeiroNome },
+  { titulo: '1. Apresentação', largura: 60, valor: (l) => l.mensagem1,
+    formula: (ref) => {
+      const n = ref('Primeiro nome');
+      return n ? `IF(HOUR(NOW())<12,"Bom dia",IF(HOUR(NOW())<18,"Boa tarde","Boa noite"))&", "&IF(${n}="","",${n}&", ")&"tudo bem? Me chamo Rafael e sou o diretor de captação do CASD, esse é o nosso novo número de contato."` : null;
+    } },
+  { titulo: '2. Antes do vídeo', largura: 60, valor: (l) => l.mensagem2 },
+  { titulo: '3. Depois do vídeo e da revista', largura: 50, valor: (l) => l.mensagem3 },
 ];
 
 export function exportarListaDeEnvio(visoes: VisaoDoador[], ano: number, fichas: Ficha[]): Exportacao {
   const itens = listaDeEnvio(visoes, ano, fichas);
-  return { setor: 'doadores', nome: `Lista de envio retrospectiva ${ano}`, abas: [1, 2, 3].map((d) => ({ aba: `Dia ${d}`, colunas: COLUNAS, itens: itens.filter((l) => l.dia === d) })) };
+  return { setor: 'doadores', nome: `Lista de envio retrospectiva ${ano}`, abas: [1, 2].map((d) => ({ aba: `Dia ${d}`, colunas: COLUNAS, itens: itens.filter((l) => l.dia === d) })) };
 }

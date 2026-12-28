@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listaDeEnvio, mensagemDeEnvio } from './envioRetrospectiva';
+import { apresentacao, listaDeEnvio, mensagemFinal, textoDoVideo } from './envioRetrospectiva';
 
 // Dados inventados.
 const cob = (id: string) => Array.from({ length: 12 }, (_, i) => { const m = String(i + 1).padStart(2, '0'); return { id: `C${id}${m}`, doacao_id: `D${id}`, vencimento: `2026-${m}-05`, pago_em: `2026-${m}-06`, competencia: `${m}/2026`, valor: 30 }; });
@@ -9,16 +9,19 @@ const visao = (id: string, nome: string, celular: string) => ({
 }) as never;
 
 describe('lista de envio', () => {
-  it('nome completo, número, link e mensagem; divide em 3 dias na ordem dos vídeos', () => {
+  it('nome completo, número, link e mensagem; divide em 2 dias na ordem dos vídeos', () => {
     const vs = ['a', 'b', 'c', 'd', 'e', 'f'].map((x, i) => visao(x, `Pessoa${'ABCDEF'[i]} Exemplo`, `12 99999-000${i}`));
     const l = listaDeEnvio(vs, 2026, []);
-    expect(l.map((x) => x.dia)).toEqual([1, 1, 2, 2, 3, 3]);
+    expect(l.map((x) => x.dia)).toEqual([1, 1, 1, 2, 2, 2]);
     expect(l[0]).toMatchObject({ nome: 'PessoaA Exemplo', tipo: 'Mensal', situacao: 'em dia', whatsapp: '(12) 99999-0000', aceitaWhatsapp: 'sim', link: 'https://wa.me/5512999990000' });
-    expect(l[0].mensagem).toContain('Oi, Pessoaa!');
+    expect(l[0].mensagem1).toContain('Boa tarde, Pessoaa, tudo bem?');
+    expect(l[0].mensagem3).toBe('Em nome de todo o CASD, esperamos continuar contando com você em 2027.');
   });
   it('mensagens por público', () => {
-    expect(mensagemDeEnvio('mensal', 'em dia', 'Ana')).toContain('todo mês');
-    expect(mensagemDeEnvio('mensal', 'parou', 'Ana')).toContain('voltar em 2027');
-    expect(mensagemDeEnvio('pontual', '', 'Ana')).toContain('acreditar no CASD');
+    expect(apresentacao('', 'Bom dia')).toBe('Bom dia, tudo bem? Me chamo Rafael e sou o diretor de captação do CASD, esse é o nosso novo número de contato.');
+    expect(textoDoVideo('f')).toContain('como doadora e');
+    expect(textoDoVideo('')).toContain('como doador(a) e');
+    expect(mensagemFinal('parou')).toBe('Em nome de todo o CASD, esperamos poder voltar a contar com você em 2027.');
+    expect(mensagemFinal('')).toBe('Em nome de todo o CASD, esperamos poder contar com você em 2027.');
   });
 });
