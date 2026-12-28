@@ -180,6 +180,18 @@ function mensaisBrutos(visoes: VisaoDoador[], ano: number, fichas: Ficha[] = [])
     // começou em 2025): fica só o nome, sem o ano e o que vem depois dele.
     const anoDaCampanha = Number(campanha.match(/\b(20\d\d)\b/)?.[1] ?? 0);
     if (anoDaCampanha && anoDaCampanha < Number(inicio.slice(0, 4))) campanha = campanha.replace(/\s*\b20\d\d\b.*$/, '').trim();
+    // Campanha de um ano DEPOIS do início (ex.: doa desde 2023 e aparece "Adote um Aluno 2026"): não foi por ela
+    // que a pessoa chegou, então a tela da campanha sai.
+    if (anoDaCampanha > Number(inicio.slice(0, 4))) campanha = '';
+    // Doações únicas pagas no ano, de quem é mensal: somam no total e acendem o mês no calendário
+    // (essas pessoas não ganham também o vídeo de doação única).
+    for (const f of minhas) {
+      if (!f.pago || f.frequencia !== 'unica' || !f.criadaEm.startsWith(String(ano))) continue;
+      total = Math.round((total + f.valor) * 100) / 100;
+      const m = Number(f.criadaEm.slice(5, 7));
+      if (!meses.includes(m)) meses.push(m);
+    }
+    meses.sort((a, b) => a - b);
     // Dezembro em aberto: quem está em dia e ainda não teve a cobrança de dezembro paga conta dezembro (o vídeo
     // sai no fim do mês; se a cobrança falhar, a pessoa entra em atraso no portal como sempre).
     const emDia = !parou && !(v.situacao ?? '').startsWith('atraso');

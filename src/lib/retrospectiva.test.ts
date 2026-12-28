@@ -137,6 +137,15 @@ describe('correções das prévias', () => {
     expect(tipos('Caio')).not.toContain('voltou');
     expect(tipos('Caio')).toContain('primeiro_ano');
   });
+  it('doação única do mensal soma no total e no calendário; campanha posterior ao início sai', () => {
+    const v = semMeses(visao('e', 'Edu Extra', '2023-06-01', 40, 30, { doador: { id: 'e0000000-x', nome: 'Edu Extra', email: 'edu@exemplo.com' },
+      doacoes: [{ id: 'De', criada_em: '2026-10-01', campanha: 'Doadores - Adote um Aluno 2026', valor: 30 }] } as never), [5]);
+    const unica = { email: 'edu@exemplo.com', nome: 'Edu Extra', telefone: '', primeiroNome: 'Edu', tratamento: '' as const, ddd: 12, campanha: 'Jogo dos Amigos 2026', valor: 60, frequencia: 'unica' as const, pago: true, criadaEm: '2026-05-10', membro: '' };
+    const l = linhasRetrospectiva([v], 2026, [unica])[0];
+    expect(l.mesesComDoacao).toContain(5);
+    expect(l.campanha).toBe('');
+    expect(linhasPontuais([unica], [v], 2026)).toHaveLength(0);
+  });
   it('dezembro em aberto conta para quem está em dia', () => {
     const v = semMeses(visao('d', 'Dora Dez', '2024-01-01', 30, 30, { situacao: 'em_dia' } as never), [12]);
     const l = linhasRetrospectiva([v], 2026)[0];
