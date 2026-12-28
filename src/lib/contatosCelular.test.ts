@@ -26,7 +26,7 @@ describe('contatos para o celular', () => {
     expect(r.vcf).not.toContain('EMAIL');
   });
 
-  it('inclui cadastro sem doação, números de vinculados e quem só está nas fichas', () => {
+  it('inclui números de vinculados e quem só está nas fichas; cadastro sem doação só se doou pelas fichas', () => {
     const f = (email: string, nome: string, telefone: string, frequencia: 'mensal' | 'unica', criadaEm: string) =>
       ({ email, nome, telefone, primeiroNome: nome.split(' ')[0], tratamento: '' as const, ddd: 12, campanha: 'Doe 2026', valor: 30, frequencia, pago: true, criadaEm, membro: '' });
     const comVinculado = { ...(v('8', 'Gil Exemplo', '12999990008', [{ frequencia: 'Mensal', status: 'Ativa', valor: 30, criada_em: '2024-01-01' }]) as object),
@@ -39,10 +39,10 @@ describe('contatos para o celular', () => {
       f('9@exemplo.com', 'Hana Exemplo', '', 'unica', '2026-06-01'),
       f('nova@exemplo.com', 'Joana Nova', '(12) 97777-0011', 'mensal', '2026-12-20'),
     ]);
-    expect(r.total).toBe(4);
+    expect(r.total).toBe(3);
     expect(r.soNasFichas).toBe(1);
     expect(r.vcf).toContain('TEL;TYPE=VOICE:+5512988880008');
-    expect(r.vcf).toContain('FN:Ivo Exemplo - Doador pontual - INATIVO');
+    expect(r.vcf).not.toContain('Ivo Exemplo'); // cadastro sem nenhuma doação não entra
     expect(r.vcf).toContain('FN:Hana Exemplo - Doador pontual - ATIVO');
     expect(r.vcf).toContain('FN:Joana Nova - Doador recorrente - ATIVO');
   });

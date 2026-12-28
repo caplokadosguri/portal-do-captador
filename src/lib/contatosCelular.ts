@@ -31,11 +31,11 @@ function etiquetaPelasFichas(fichas: Ficha[], hoje: string): Etiqueta {
 /**
  * Recorrente com doação mensal ativa: ATIVO (em dia) ou INADIMPLENTE (em atraso).
  * Recorrente sem mensal ativa: INATIVO. Pontual: ATIVO se doou (doação concluída) nos últimos 12 meses, senão INATIVO.
- * Cadastro sem doação no portal: decide pelas fichas; sem elas, fica "pontual - INATIVO".
+ * Cadastro sem doação no portal: só entra se tiver doação paga nas fichas (quem nunca doou não recebe vídeo).
  */
-export function etiquetaDoContato(v: VisaoDoador, hoje: string, fichas: Ficha[] = []): Etiqueta {
+export function etiquetaDoContato(v: VisaoDoador, hoje: string, fichas: Ficha[] = []): Etiqueta | null {
   const doacoes = [...v.doacoes].sort((a, b) => (b.criada_em ?? '').localeCompare(a.criada_em ?? ''));
-  if (!doacoes.length) return etiquetaPelasFichas(fichas, hoje);
+  if (!doacoes.length) return fichas.some((f) => f.pago) ? etiquetaPelasFichas(fichas, hoje) : null;
   if (doacoes.some((d) => !ehPontual(d) && !ehCancelada(d))) {
     const atraso = (v.situacao ?? '').startsWith('atraso');
     return { tipo: 'recorrente', etiqueta: 'Doador recorrente', status: atraso ? 'INADIMPLENTE' : 'ATIVO' };
@@ -70,13 +70,14 @@ export function contatosParaCelular(visoes: VisaoDoador[], hoje: string, fichas:
     const numeros = [...new Set(cadastros.flatMap((d) => numerosDoDoador(d).map((n) => n.internacional).filter((x): x is string => !!x)))];
     // Sem número no portal: tenta o das fichas.
     if (!numeros.length) for (const f of minhas) { const t = telefoneInternacional(f.telefone); if (t && !numeros.includes(t)) numeros.push(t); }
-    if (!numeros.length) continue;
-    contatos.push({ nome: v.doador.nome, e: etiquetaDoContato(v, hoje, minhas), numeros, origem: 'portal' });
+    const e = etiquetaDoContato(v, hoje, minhas);
+    if (!numeros.length || !e) continue;
+    contatos.push({ nome: v.doador.nome, e, numeros, origem: 'portal' });
   }
 
   // Quem está nas fichas e não no portal (por exemplo, quem doou depois da última importação).
   for (const [email, lista] of fichasDe) {
-    if (emailsDoPortal.has(email)) continue;
+    if (emailsDoPortal.has(email) || !lista.some((f) => f.pago)) continue;
     const numeros = [...new Set(lista.map((f) => telefoneInternacional(f.telefone)).filter((x): x is string => !!x))];
     if (!numeros.length) continue;
     const recente = [...lista].sort((a, b) => b.criadaEm.localeCompare(a.criadaEm))[0];
