@@ -45,6 +45,8 @@ export interface LinhaPontual extends LinhaBase {
   /** dd/mm do começo e do fim da campanha (sem os 2% de doações mais fora da curva de cada ponta). */
   campanhaInicio: string;
   campanhaFim: string;
+  /** Mês em que entrou na campanha (ou da primeira doação, fora de campanha). */
+  mesEntrada: number;
 }
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -341,6 +343,17 @@ function pontuaisBrutos(fichas: Ficha[], visoes: VisaoDoador[], ano: number): Li
   const periodos = [...datasDa.entries()].filter(([c]) => nomePublicoDaCampanha(c).endsWith(String(ano)) && (datasDa.get(c)?.length ?? 0) >= 10)
     .map(([, l]) => [l[Math.floor(l.length * 0.02)], l[Math.max(0, Math.ceil(l.length * 0.98) - 1)]]);
   const dentroDeCampanha = (data: string) => periodos.some(([a, b]) => data >= a && data <= b);
+  const somarDias = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+  const noPeriodoDaPropria = (f: Ficha) => {
+    const ehDoAno = nomePublicoDaCampanha(f.campanha).endsWith(String(ano));
+    const l = datasDa.get(f.campanha) ?? [];
+    // Página de outro ano (ou quase sem doações): só conta se a doação caiu no período de uma campanha do ano.
+    if (!ehDoAno || l.length < 10) return dentroDeCampanha(f.criadaEm);
+    return f.criadaEm >= somarDias(l[Math.floor(l.length * 0.02)], -7) && f.criadaEm <= somarDias(l[Math.max(0, Math.ceil(l.length * 0.98) - 1)], 7);
+  };
+  // Anos anteriores com doação, pelo portal (doações criadas antes do ano), para quem está no portal.
+  const visaoPorId = new Map(visoes.map((v) => [v.doador.id, v]));
+  const visaoDoEmail = new Map(visoes.flatMap((v) => [v.doador, ...(v.vinculados ?? [])].map((d) => [(d.email ?? '').trim().toLowerCase(), v] as const)).filter(([e]) => e));
   const linhas: (LinhaPontual & { email?: string; paginaAntiga?: boolean })[] = [...grupos.entries()].map(([email, lista]) => {
     const primeira = lista[0];
     // Nome mais repetido nas fichas da pessoa (uma ficha com apelido não ganha das outras); vazio se não é nome.
@@ -351,12 +364,15 @@ function pontuaisBrutos(fichas: Ficha[], visoes: VisaoDoador[], ano: number): Li
     const id = idDoPortal.get(email);
     const codigo = id ? id.slice(0, 8) : codigoDoEmail(email);
     const total = Math.round(lista.reduce((t, f) => t + f.valor, 0) * 100) / 100;
-    const comCampanha = lista.find((f) => nomePublicoDaCampanha(f.campanha));
+    // Ficha de campanha que conta: a do período da campanha (página usada meses antes ou depois não conta; página de
+    // ano anterior, sem período no ano, conta sem o ano).
+    const valeCampanha = (f: Ficha) => !!nomePublicoDaCampanha(f.campanha) && noPeriodoDaPropria(f);
+    const comCampanha = lista.find((f) => valeCampanha(f) && nomePublicoDaCampanha(f.campanha).endsWith(String(ano))) ?? lista.find(valeCampanha);
     const campanhaBruta = (comCampanha ?? primeira).campanha;
     // Página de campanha de um ano anterior usada em ${ano} ("Jogo dos Amigos 2025" em uma doação de ${ano}): fica o
     // nome sem o ano, e a contagem de quem doou por ela não aparece (não é a campanha do ano).
     const paginaAntiga = Number(nomePublicoDaCampanha(campanhaBruta).match(/\b(20\d\d)\b/)?.[1] ?? ano) < ano;
-    const campanha = paginaAntiga ? nomePublicoDaCampanha(campanhaBruta).replace(/\s*\b20\d\d\b.*$/, '').trim() : nomePublicoDaCampanha(campanhaBruta);
+    const campanha = !comCampanha ? '' : paginaAntiga ? nomePublicoDaCampanha(campanhaBruta).replace(/\s*\b20\d\d\b.*$/, '').trim() : nomePublicoDaCampanha(campanhaBruta);
     return {
       email,
       situacao: pararam.has(email) ? 'parou' as const : '' as const,
@@ -364,6 +380,7 @@ function pontuaisBrutos(fichas: Ficha[], visoes: VisaoDoador[], ano: number): Li
       primeiroNome: nome,
       tratamento: lista.find((f) => f.tratamento)?.tratamento ?? '',
       mesesComDoacao: [...new Set(lista.map((f) => Number(f.criadaEm.slice(5, 7))))].sort((a, b) => a - b),
+      mesEntrada: Number((comCampanha ?? primeira).criadaEm.slice(5, 7)),
       total,
       campanha,
       foraDeCampanha: !comCampanha,
@@ -382,6 +399,13 @@ function pontuaisBrutos(fichas: Ficha[], visoes: VisaoDoador[], ano: number): Li
   // Por último, a história com o CASD: primeira doação da vida ou "já é de casa" (doou em anos anteriores).
   const anosDe = new Map<string, Set<number>>();
   for (const f of fichas) if (f.pago && f.criadaEm < `${ano}-01-01`) anosDe.set(f.email, (anosDe.get(f.email) ?? new Set()).add(Number(f.criadaEm.slice(0, 4))));
+  for (const l of linhas) {
+    const v = visaoDoEmail.get(l.email ?? '') ?? visaoPorId.get(idDoPortal.get(l.email ?? '') ?? '');
+    for (const d of v?.doacoes ?? []) {
+      const a = Number((d.criada_em ?? '').slice(0, 4));
+      if (a && a < ano) anosDe.set(l.email ?? '', (anosDe.get(l.email ?? '') ?? new Set()).add(a));
+    }
+  }
   for (const l of linhas) {
     const anos = [...(anosDe.get(l.email ?? '') ?? [])].filter((a) => a >= 2015).sort();
     if (!anos.length) l.selos.push({ tipo: 'primeiro_ano', texto: 'Primeira doação ao CASD', prio: 7 });
@@ -442,6 +466,7 @@ const COLUNAS_PONTUAIS: Coluna<LinhaPontual>[] = [
   ...colunasComuns<LinhaPontual>(),
   { titulo: 'Fora de campanha', valor: (l) => simNao(l.foraDeCampanha) },
   { titulo: 'Doou durante campanha', valor: (l) => simNao(l.duranteCampanha) },
+  { titulo: 'Mês de entrada', tipo: 'numero', valor: (l) => l.mesEntrada },
   { titulo: 'Doadores da campanha', tipo: 'numero', valor: (l) => l.doadoresCampanha },
   { titulo: 'Início da campanha', valor: (l) => l.campanhaInicio },
   { titulo: 'Fim da campanha', valor: (l) => l.campanhaFim },
