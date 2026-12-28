@@ -347,8 +347,10 @@ function pontuaisBrutos(fichas: Ficha[], visoes: VisaoDoador[], ano: number): Li
   const noPeriodoDaPropria = (f: Ficha) => {
     const ehDoAno = nomePublicoDaCampanha(f.campanha).endsWith(String(ano));
     const l = datasDa.get(f.campanha) ?? [];
-    // Página de outro ano (ou quase sem doações): só conta se a doação caiu no período de uma campanha do ano.
-    if (!ehDoAno || l.length < 10) return dentroDeCampanha(f.criadaEm);
+    // Página de outro ano: só conta se a doação caiu no período de uma campanha do ano. Campanha do ano com poucas
+    // doações não tem período confiável: conta.
+    if (!ehDoAno) return dentroDeCampanha(f.criadaEm);
+    if (l.length < 10) return true;
     return f.criadaEm >= somarDias(l[Math.floor(l.length * 0.02)], -7) && f.criadaEm <= somarDias(l[Math.max(0, Math.ceil(l.length * 0.98) - 1)], 7);
   };
   // Anos anteriores com doação, pelo portal (doações criadas antes do ano), para quem está no portal.
