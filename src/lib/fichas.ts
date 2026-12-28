@@ -6,6 +6,9 @@ import { dddDoTelefone } from './ddd';
 
 export interface Ficha {
   email: string;
+  /** Nome completo e telefone: só para os contatos do celular (nunca vão para a planilha dos vídeos). */
+  nome: string;
+  telefone: string;
   primeiroNome: string;
   tratamento: 'm' | 'f' | '';
   ddd: number | null;
@@ -70,6 +73,8 @@ export function lerFichas(csv: string): { fichas: Ficha[]; faltando: string[] } 
     const nomeBase = (col.primeiro >= 0 ? l[col.primeiro] : '') || (col.nome >= 0 ? l[col.nome] : '') || '';
     fichas.push({
       email,
+      nome: tituloDe(((col.nome >= 0 ? l[col.nome] : '') || nomeBase).trim().replace(/\s+/g, ' ')),
+      telefone: col.tel >= 0 ? (l[col.tel] ?? '').trim() : '',
       primeiroNome: tituloDe(nomeBase.trim().split(/\s+/)[0] ?? ''),
       tratamento: sexo === 'masculino' ? 'm' : sexo === 'feminino' ? 'f' : '',
       ddd: col.tel >= 0 ? dddDoTelefone(l[col.tel]) : null,

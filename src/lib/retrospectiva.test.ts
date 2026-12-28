@@ -46,7 +46,7 @@ describe('retrospectiva', () => {
 
   it('doação única vem das fichas, sem quem já é mensal', () => {
     const f = (email: string, campanha: string, valor: number, data: string, extra: Partial<Ficha> = {}): Ficha =>
-      ({ email, primeiroNome: 'Carla', tratamento: 'f', ddd: 92, campanha, valor, frequencia: 'unica', pago: true, criadaEm: data, membro: '', ...extra });
+      ({ email, nome: 'Carla Teste', telefone: '', primeiroNome: 'Carla', tratamento: 'f', ddd: 92, campanha, valor, frequencia: 'unica', pago: true, criadaEm: data, membro: '', ...extra });
     const vs = [visao('a', 'Ana Teste', '2019-05-01', 91, 20, { doador: { id: 'a0000000-x', nome: 'Ana', email: 'ana@exemplo.com' } } as never)];
     const fichas = [
       f('carla@exemplo.com', 'Jogo dos Amigos 2026', 100, '2026-05-10', { membro: 'Pedro Souza' }),
@@ -85,7 +85,7 @@ describe('fichas', () => {
     ].join('\n');
     const { fichas, faltando } = lerFichas(csv);
     expect(faltando).toEqual([]);
-    expect(fichas).toEqual([{ email: 'carla@exemplo.com', primeiroNome: 'Carla', tratamento: 'f', ddd: 92, campanha: 'Jogo dos Amigos 2026', valor: 100, frequencia: 'unica', pago: true, criadaEm: '2026-05-10', membro: 'Pedro Souza' }]);
+    expect(fichas).toEqual([{ email: 'carla@exemplo.com', nome: 'Carla Teste', telefone: '(92) 99999-0000', primeiroNome: 'Carla', tratamento: 'f', ddd: 92, campanha: 'Jogo dos Amigos 2026', valor: 100, frequencia: 'unica', pago: true, criadaEm: '2026-05-10', membro: 'Pedro Souza' }]);
     expect(JSON.stringify(fichas)).not.toContain('4111');
   });
 });
