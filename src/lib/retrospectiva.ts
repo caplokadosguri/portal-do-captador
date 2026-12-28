@@ -319,7 +319,7 @@ function pontuaisBrutos(fichas: Ficha[], visoes: VisaoDoador[], ano: number): Li
     if (l.total > (cortes.get(l.campanha) ?? Infinity)) l.selos.push({ tipo: 'ranking', pct: 50, texto: `Doou mais do que a maioria no ${l.campanha}`, prio: 2 });
   }
   marcarMaisLonge(linhas);
-  for (const l of linhas) delete l.email; // o e-mail não vai para a planilha
+  // O e-mail fica só na memória (para a lista de envio achar o telefone nas fichas): nenhuma coluna o escreve.
   return linhas.sort((a, b) => a.primeiroNome.localeCompare(b.primeiroNome, 'pt-BR'));
 }
 

@@ -11,6 +11,7 @@ import { podeVer, useMembro } from '@/lib/membro';
 import { gerarPlanilha } from '@/lib/planilha';
 import { decodificar } from '@/lib/relatorios';
 import { exportarRetrospectiva } from '@/lib/retrospectiva';
+import { exportarListaDeEnvio } from '@/lib/envioRetrospectiva';
 
 // Retrospectiva do ano, separada da carteira: a planilha dos vídeos e os contatos para o celular da Captação.
 // O relatório de fichas é lido só neste navegador (cartão, CPF, endereço e IP não são lidos) e nada é guardado.
@@ -69,7 +70,13 @@ export default function Retrospectiva() {
           <button type="button" className="botao" disabled={!carteira} onClick={baixarContatos}>
             3. Contatos para o celular (.vcf)
           </button>
+          <button type="button" className="botao" disabled={!carteira || !fichas}
+            title="Quem recebe em cada dia, com nome, número, link da conversa e mensagem. Só para a Captação: não entregar ao Claude dos vídeos."
+            onClick={() => carteira && fichas && gerarPlanilha(exportarListaDeEnvio(carteira.visoes, ano, fichas))}>
+            4. Lista de envio (.xlsx)
+          </button>
         </div>
+        <p className="suave pequeno" style={{ margin: 0 }}>A planilha dos vídeos vai para o Claude do CASD. A lista de envio tem nomes e números: fica só com a Captação.</p>
       </div>
     </Tela>
   );
