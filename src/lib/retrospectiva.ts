@@ -3,10 +3,10 @@
 // do relatório de fichas lido no navegador). Sem e-mail, telefone ou documento na planilha: só o DDD.
 import type { Coluna, Exportacao } from './planilha';
 import type { VisaoDoador } from './carteira';
-import { nomeCurto, type Ficha } from './fichas';
+import type { Ficha } from './fichas';
 import { dddDoTelefone, ESTADO_COM_PREPOSICAO, kmAteSJC, ufDoDDD } from './ddd';
 import { desistiu } from './recuperacao';
-import { ehPontual } from './situacao';
+import { ehCancelada, ehPontual } from './situacao';
 
 export type TipoSelo = 'ranking' | 'voltou' | 'reta_final' | 'primeiro_ano' | 'cedo' | 'fim_campanha' | 'de_casa'
   | 'aniversario' | 'estado_raro';
@@ -39,6 +39,8 @@ export interface LinhaPontual extends LinhaBase {
   /** 'parou' = era mensal, pagou só 1 mês no ano e parou. */
   situacao: '' | 'parou';
   foraDeCampanha: boolean;
+  /** Fora de campanha, mas a doação caiu no período de uma campanha (o vídeo não diz "não tinha campanha"). */
+  duranteCampanha: boolean;
   doadoresCampanha: number;
   /** dd/mm do começo e do fim da campanha (sem os 2% de doações mais fora da curva de cada ponta). */
   campanhaInicio: string;
@@ -75,10 +77,18 @@ function fecharSelos(linhas: LinhaBase[]) {
 
 const semAcento = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
-/** Primeiro nome com só a inicial maiúscula ("MARIA silva" → "Maria"). */
+/** O que foi digitado no lugar do nome e não é nome (risada, "Pais de…", cidade): o vídeo abre sem nome. */
+const NAO_E_NOME = new Set(['pais', 'familia', 'petrolina', 'teste', 'anonimo', 'anonima']);
+export function naoENome(p: string): boolean {
+  const t = semAcento(p).toLowerCase().replace(/[^a-z]/g, '');
+  return !t || NAO_E_NOME.has(t) || /^(?:h+a+){2,}h*$|^(?:a+h+){2,}a*$/.test(t) || /^(rs){2,}r?$/.test(t) || /^k{3,}$/.test(t);
+}
+
+/** Primeiro nome com só a inicial maiúscula ("MARIA silva" → "Maria"). Vazio quando não é nome. */
 export function primeiroNome(nome: string | null): string {
   const p = (nome ?? '').trim().split(/\s+/)[0] ?? '';
-  return p ? p[0].toLocaleUpperCase('pt-BR') + p.slice(1).toLocaleLowerCase('pt-BR') : '';
+  if (!p || naoENome(p)) return '';
+  return p[0].toLocaleUpperCase('pt-BR') + p.slice(1).toLocaleLowerCase('pt-BR');
 }
 
 /** Campanhas que não são campanha de verdade (página de doação aberta o ano todo). */
@@ -107,6 +117,16 @@ const corteDoTopo = (valores: number[], fracao = 0.1) => {
   const v = [...valores].sort((a, b) => b - a);
   return v[Math.ceil(v.length * fracao)] ?? Infinity;
 };
+
+/**
+ * O membro do Jogo dos Amigos é a própria pessoa? Mesmo primeiro nome e o último sobrenome do membro dentro do nome
+ * do doador ("Marcos Teixeira" × "Marcos de Lima Teixeira"). Aí o ingresso fica sem "Convite de".
+ */
+export function membroEhOProprio(membro: string, nomeDoDoador: string): boolean {
+  const t = (x: string) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter(Boolean);
+  const m = t(membro), d = t(nomeDoDoador);
+  return m.length > 0 && d.length > 0 && m[0] === d[0] && d.includes(m[m.length - 1]);
+}
 
 const nomeDoArquivo = (nome: string, codigo: string) => `${semAcento(nome).replace(/[^A-Za-z]/g, '') || 'Doador'}_${codigo}.mp4`;
 
@@ -149,7 +169,10 @@ function pagosNoAno(v: VisaoDoador, ano: number) {
   return { meses, total, primeiro };
 }
 
-const ehAlvoMensal = (v: VisaoDoador, ano: number) => !!(v.inicio && v.plano && v.inicio <= `${ano}-12-31` && !desistiu(v.recuperado));
+/** Doação mensal que ainda roda: nem cancelada/finalizada nem pausada. */
+const mensalAtiva = (v: VisaoDoador) => v.doacoes.some((d) => !ehPontual(d) && !ehCancelada(d) && !/paus/i.test(d.status ?? ''));
+const ehAlvoMensal = (v: VisaoDoador, ano: number) =>
+  !!(v.inicio && v.plano && v.inicio <= `${ano}-12-31` && !desistiu(v.recuperado) && mensalAtiva(v));
 /** Era mensal, não tem mais doação mensal ativa e pagou algum mês no ano. */
 const parouNoAno = (v: VisaoDoador, ano: number) => !ehAlvoMensal(v, ano) && v.doacoes.some((d) => !ehPontual(d)) && pagosNoAno(v, ano).meses.length > 0;
 
@@ -198,8 +221,11 @@ function mensaisBrutos(visoes: VisaoDoador[], ano: number, fichas: Ficha[] = [])
     if (emDia && meses.length && !meses.includes(12) && meses.includes(11) && v.valorMensal) { meses.push(12); total = Math.round((total + v.valorMensal) * 100) / 100; }
     // Quem se indicou a si mesmo (membro com o mesmo nome do doador) não ganha "Convite de".
     const achado = minhas.find((f) => ehJogo(f.campanha) && f.membro)?.membro ?? '';
-    const membro = achado && achado === nomeCurto(v.doador.nome ?? '') ? '' : achado;
+    const membro = achado && membroEhOProprio(achado, v.doador.nome ?? '') ? '' : achado;
     const comecouComUnica = minhas.some((f) => f.pago && f.frequencia === 'unica' && f.criadaEm <= inicio);
+    // Chegada ao CASD: a primeira doação paga, mensal ou única (quem fez uma doação única em 2024 e virou mensal
+    // em 2026 não está no "primeiro ano", e quem doou em maio e virou mensal em outubro não "chegou na reta final").
+    const chegada = [inicio, ...minhas.filter((f) => f.pago && f.criadaEm).map((f) => f.criadaEm)].sort()[0];
 
     // "Voltou" só quando houve pausa de verdade: pelo menos 2 meses seguidos sem pagar logo antes do mês da volta,
     // e para quem já doava antes do ano (quem começou no ano fica com "primeiro ano").
@@ -212,8 +238,12 @@ function mensaisBrutos(visoes: VisaoDoador[], ano: number, fichas: Ficha[] = [])
       !parou && (v.valorMensal ?? 0) > corteValor && { tipo: 'ranking', pct: 10, texto: 'Entre os 10% que mais contribuem com o CASD', prio: 2 },
       pos > 0.1 && pos <= 0.25 && { tipo: 'ranking', pct: 25, texto: 'Entre os 25% doadores mais antigos do CASD', prio: 3 },
       !parou && voltou && { tipo: 'voltou', mes: mesVolta, texto: `Voltou para o CASD em ${ano}`, prio: 4 },
-      inicio >= `${ano}-10-01` && { tipo: 'reta_final', texto: `Chegou na reta final de ${ano}`, prio: 5 },
-      inicio >= `${ano}-01-01` && inicio < `${ano}-10-01` && { tipo: 'primeiro_ano', texto: 'Primeiro ano com o CASD', prio: 6 },
+      chegada >= `${ano}-10-01` && { tipo: 'reta_final', texto: `Chegou na reta final de ${ano}`, prio: 5 },
+      chegada >= `${ano}-01-01` && chegada < `${ano}-10-01` && { tipo: 'primeiro_ano', texto: 'Primeiro ano com o CASD', prio: 6 },
+      // Virou mensal no ano, mas já tinha doado antes (doação única): "Doou também em 2024".
+      inicio >= `${ano}-01-01` && chegada < `${ano}-01-01` && ((anos) => ({ tipo: 'de_casa' as const, prio: 7,
+        texto: `Doou também em ${anos.length > 1 ? `${anos.slice(0, -1).join(', ')} e ${anos[anos.length - 1]}` : anos[0]}` }))(
+        [...new Set(minhas.filter((f) => f.pago && f.criadaEm && f.criadaEm < `${ano}-01-01`).map((f) => Number(f.criadaEm.slice(0, 4))))].filter((a) => a >= 2015).sort()),
       // prio 8: estado raro (depois de juntar todo mundo)
       anosNoAno >= 1 && (!parou || `${ano}${inicio.slice(4, 10)}` <= ultimoPago) && { tipo: 'aniversario', pct: anosNoAno, texto: `Completou ${anosNoAno} ${anosNoAno === 1 ? 'ano' : 'anos'} com o CASD em ${ano}`, prio: 9 },
     ];
@@ -221,7 +251,9 @@ function mensaisBrutos(visoes: VisaoDoador[], ano: number, fichas: Ficha[] = [])
     const d = new Date(`${inicio}T12:00:00Z`);
     const nome = primeiroNome(v.doador.nome);
     const codigo = v.doador.id.slice(0, 8);
-    const situacao: SituacaoFinal = parou ? 'parou' : (v.situacao ?? '').startsWith('atraso') ? 'inadimplente' : 'em dia';
+    // Em atraso no portal, mas pagou novembro ou dezembro em alguma doação mensal: segue doando, termina "em dia".
+    const pagouNoFim = meses.includes(11) || meses.includes(12);
+    const situacao: SituacaoFinal = parou ? 'parou' : (v.situacao ?? '').startsWith('atraso') && !pagouNoFim ? 'inadimplente' : 'em dia';
     return {
       situacao,
       codigo,
@@ -305,15 +337,26 @@ function pontuaisBrutos(fichas: Ficha[], visoes: VisaoDoador[], ano: number): Li
     if (pos !== null && pos >= 0.85) return [{ tipo: 'fim_campanha', pct: Math.round(pos * 100), texto: `Chegou na reta final do ${nomePublicoDaCampanha(campanha)}`, prio: 3 }];
     return primeira.criadaEm >= `${ano}-10-01` ? [{ tipo: 'reta_final', texto: `Chegou na reta final de ${ano}`, prio: 4 }] : [];
   };
-  const linhas: (LinhaPontual & { email?: string })[] = [...grupos.entries()].map(([email, lista]) => {
+  // Períodos das campanhas de verdade do ano (Jogo dos Amigos e Adote um Aluno de ${ano}), pelas datas das doações.
+  const periodos = [...datasDa.entries()].filter(([c]) => nomePublicoDaCampanha(c).endsWith(String(ano)) && (datasDa.get(c)?.length ?? 0) >= 10)
+    .map(([, l]) => [l[Math.floor(l.length * 0.02)], l[Math.max(0, Math.ceil(l.length * 0.98) - 1)]]);
+  const dentroDeCampanha = (data: string) => periodos.some(([a, b]) => data >= a && data <= b);
+  const linhas: (LinhaPontual & { email?: string; paginaAntiga?: boolean })[] = [...grupos.entries()].map(([email, lista]) => {
     const primeira = lista[0];
-    const nome = lista.find((f) => f.primeiroNome)?.primeiroNome || 'Você';
+    // Nome mais repetido nas fichas da pessoa (uma ficha com apelido não ganha das outras); vazio se não é nome.
+    const contagem = new Map<string, number>();
+    for (const f of lista) if (f.primeiroNome) contagem.set(f.primeiroNome, (contagem.get(f.primeiroNome) ?? 0) + 1);
+    const maisComum = [...contagem].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+    const nome = naoENome(maisComum) ? '' : maisComum;
     const id = idDoPortal.get(email);
     const codigo = id ? id.slice(0, 8) : codigoDoEmail(email);
     const total = Math.round(lista.reduce((t, f) => t + f.valor, 0) * 100) / 100;
     const comCampanha = lista.find((f) => nomePublicoDaCampanha(f.campanha));
     const campanhaBruta = (comCampanha ?? primeira).campanha;
-    const campanha = nomePublicoDaCampanha(campanhaBruta);
+    // Página de campanha de um ano anterior usada em ${ano} ("Jogo dos Amigos 2025" em uma doação de ${ano}): fica o
+    // nome sem o ano, e a contagem de quem doou por ela não aparece (não é a campanha do ano).
+    const paginaAntiga = Number(nomePublicoDaCampanha(campanhaBruta).match(/\b(20\d\d)\b/)?.[1] ?? ano) < ano;
+    const campanha = paginaAntiga ? nomePublicoDaCampanha(campanhaBruta).replace(/\s*\b20\d\d\b.*$/, '').trim() : nomePublicoDaCampanha(campanhaBruta);
     return {
       email,
       situacao: pararam.has(email) ? 'parou' as const : '' as const,
@@ -324,13 +367,15 @@ function pontuaisBrutos(fichas: Ficha[], visoes: VisaoDoador[], ano: number): Li
       total,
       campanha,
       foraDeCampanha: !comCampanha,
-      doadoresCampanha: porCampanha.get(campanhaBruta)?.size ?? 0,
-      membro: lista.find((f) => f.membro)?.membro ?? '',
+      duranteCampanha: !comCampanha && lista.some((f) => dentroDeCampanha(f.criadaEm)),
+      paginaAntiga,
+      doadoresCampanha: paginaAntiga ? 0 : porCampanha.get(campanhaBruta)?.size ?? 0,
+      membro: ((m) => (m && membroEhOProprio(m, lista.find((f) => f.nome)?.nome ?? nome) ? '' : m))(lista.find((f) => f.membro)?.membro ?? ''),
       ddd: lista.find((f) => f.ddd)?.ddd ?? null,
       maisLonge: false,
       campanhaInicio: comCampanha ? janela(campanhaBruta).inicio : '',
       campanhaFim: comCampanha ? janela(campanhaBruta).fim : '',
-      selos: momento(comCampanha, campanhaBruta, primeira),
+      selos: momento(paginaAntiga ? undefined : comCampanha, campanhaBruta, primeira),
       arquivo: nomeDoArquivo(nome, codigo),
     };
   });
@@ -343,13 +388,13 @@ function pontuaisBrutos(fichas: Ficha[], visoes: VisaoDoador[], ano: number): Li
     else l.selos.push({ tipo: 'de_casa', prio: 7, texto: `Doou também em ${anos.length > 1 ? `${anos.slice(0, -1).join(', ')} e ${anos[anos.length - 1]}` : anos[0]}` });
   }
   const corte = corteDoTopo(linhas.map((l) => l.total));
-  for (const l of linhas) if (l.total > corte) l.selos.push({ tipo: 'ranking', pct: 10, texto: `Entre os 10% que mais doaram ao CASD em ${ano}`, prio: 1 });
+  for (const l of linhas) if (l.total > corte) l.selos.push({ tipo: 'ranking', pct: 10, texto: `Entre os 10% que mais doaram em doações únicas em ${ano}`, prio: 1 });
   // Doou mais do que a maioria (acima da metade) na mesma campanha, quando já não está nos 10% do ano.
   const porCamp = new Map<string, number[]>();
-  for (const l of linhas) if (!l.foraDeCampanha) porCamp.set(l.campanha, [...(porCamp.get(l.campanha) ?? []), l.total]);
+  for (const l of linhas) if (!l.foraDeCampanha && !l.paginaAntiga) porCamp.set(l.campanha, [...(porCamp.get(l.campanha) ?? []), l.total]);
   const cortes = new Map([...porCamp].map(([c, v]) => [c, corteDoTopo(v, 0.5)]));
   for (const l of linhas) {
-    if (l.foraDeCampanha || l.total > corte || (porCamp.get(l.campanha)?.length ?? 0) < 8) continue;
+    if (l.foraDeCampanha || l.paginaAntiga || l.total > corte || (porCamp.get(l.campanha)?.length ?? 0) < 8) continue;
     if (l.total > (cortes.get(l.campanha) ?? Infinity)) l.selos.push({ tipo: 'ranking', pct: 50, texto: `Doou mais do que a maioria no ${l.campanha}`, prio: 2 });
   }
   marcarMaisLonge(linhas);
@@ -396,6 +441,7 @@ const COLUNAS_PONTUAIS: Coluna<LinhaPontual>[] = [
   { titulo: 'Situação', valor: (l) => l.situacao },
   ...colunasComuns<LinhaPontual>(),
   { titulo: 'Fora de campanha', valor: (l) => simNao(l.foraDeCampanha) },
+  { titulo: 'Doou durante campanha', valor: (l) => simNao(l.duranteCampanha) },
   { titulo: 'Doadores da campanha', tipo: 'numero', valor: (l) => l.doadoresCampanha },
   { titulo: 'Início da campanha', valor: (l) => l.campanhaInicio },
   { titulo: 'Fim da campanha', valor: (l) => l.campanhaFim },

@@ -114,7 +114,11 @@ describe('quem parou ou está em atraso', () => {
     const vs = [parada('p', 'Pedro Parou', [3, 4, 5]), parada('q', 'Quel Um Mes', [6]), visao('a', 'Ana Atraso', '2024-01-01', 30, 40, { situacao: 'atraso_1' } as never)];
     const m = linhasRetrospectiva(vs, 2026);
     expect(m.find((x) => x.primeiroNome === 'Pedro')).toMatchObject({ situacao: 'parou', mesesComDoacao: [3, 4, 5], total: 120, tempo: '' });
-    expect(m.find((x) => x.primeiroNome === 'Ana')?.situacao).toBe('inadimplente');
+    // Em atraso, mas pagou novembro/dezembro: termina "em dia".
+    expect(m.find((x) => x.primeiroNome === 'Ana')?.situacao).toBe('em dia');
+    const semFim = visao('b', 'Bia Atraso', '2024-01-01', 30, 40, { situacao: 'atraso_2' } as never);
+    semFim.cobrancas = semFim.cobrancas.filter((c) => (c.vencimento ?? '') < '2026-10-01');
+    expect(linhasRetrospectiva([semFim], 2026)[0].situacao).toBe('inadimplente');
     expect(m.some((x) => x.primeiroNome === 'Quel')).toBe(false);
     const u = linhasPontuais([], vs, 2026);
     expect(u).toHaveLength(1);
@@ -150,5 +154,33 @@ describe('correções das prévias', () => {
     const v = semMeses(visao('d', 'Dora Dez', '2024-01-01', 30, 30, { situacao: 'em_dia' } as never), [12]);
     const l = linhasRetrospectiva([v], 2026)[0];
     expect(l.mesesComDoacao).toContain(12);
+  });
+});
+
+describe('membro é o próprio doador', () => {
+  it('mesmo primeiro nome e sobrenome do membro no nome do doador', async () => {
+    const { membroEhOProprio } = await import('./retrospectiva');
+    expect(membroEhOProprio('Marcos Teixeira', 'Marcos de Lima Teixeira')).toBe(true);
+    expect(membroEhOProprio('Ana Souza', 'ANA PAULA SOUZA')).toBe(true);
+    expect(membroEhOProprio('Ana Lima', 'Ana Souza')).toBe(false);
+    expect(membroEhOProprio('Pedro Souza', 'Ana Souza')).toBe(false);
+  });
+});
+
+describe('correções da revisão do lote', () => {
+  it('risada, "Pais" e cidade no lugar do nome: o vídeo abre sem nome', async () => {
+    const { primeiroNome } = await import('./retrospectiva');
+    expect(primeiroNome('Hahahahaha')).toBe('');
+    expect(primeiroNome('kkkkk')).toBe('');
+    expect(primeiroNome('Pais de Fulano')).toBe('');
+    expect(primeiroNome('Petrolina Teste')).toBe('');
+    expect(primeiroNome('HANNA souza')).toBe('Hanna');
+    expect(primeiroNome('Kaká')).toBe('Kaká');
+  });
+  it('"Outro" na lista de membros não vira "Convite de Outro"', async () => {
+    const { lerFichas } = await import('./fichas');
+    const cab = 'Nome;Primerio Nome;Email;Número de Telefone;Sexo;Campanha;Cartão;Valor;Frequência;Status do Pagamento;Criado em;';
+    const linha = 'Carla Teste;carla;carla@exemplo.com;(92) 99999-0000;Feminino;Jogo dos Amigos 2026;x;100.0;Única;Pago;2026-05-10 10:00:00 -0300;"Membros_do_Jogo_dos_Amigos_Novo: Outro; Membros_do_Jogo_dos_Amigos_Novo_other: qualquer";';
+    expect(lerFichas(`${cab}\n${linha}`).fichas[0].membro).toBe('');
   });
 });

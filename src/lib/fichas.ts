@@ -65,7 +65,10 @@ export function lerFichas(csv: string): { fichas: Ficha[]; faltando: string[] } 
       for (const parte of (l[i] ?? '').split(';')) {
         const p = parte.indexOf(':');
         if (p < 0 || membro) continue;
-        if (ehMembro(chave(parte.slice(0, p)))) membro = nomeCurto(parte.slice(p + 1));
+        if (!ehMembro(chave(parte.slice(0, p)))) continue;
+        const m = nomeCurto(parte.slice(p + 1));
+        // "Outro", "Nenhum"… são opções da lista do formulário, não o nome de quem convidou.
+        if (m && !/^(outr[oa]s?|nenhum|nenhuma|ninguem|nao sei|n\/?a)$/.test(chave(m).replace(/^naosei$/, 'nao sei'))) membro = m;
       }
     }
     const sexo = chave(l[col.sexo] ?? '');
