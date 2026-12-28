@@ -71,7 +71,19 @@ describe('campanha de ano anterior', () => {
     const w = visao('h', 'Hugo Teste', '2022-05-16', 55, 50, { doacoes: [{ id: 'Dh', criada_em: '2022-05-16', campanha: 'Jogo dos Amigos 2022 - Doadores', valor: 50 }] } as never);
     const l = linhasRetrospectiva([v, w], 2026);
     expect(l.find((x) => x.primeiroNome === 'Gil')?.campanha).toBe('Jogo dos Amigos');
-    expect(l.find((x) => x.primeiroNome === 'Hugo')?.campanha).toBe('Jogo dos Amigos 2022 - Doadores');
+    expect(l.find((x) => x.primeiroNome === 'Hugo')?.campanha).toBe('Jogo dos Amigos 2022');
+  });
+});
+
+describe('nome público da campanha', () => {
+  it('só Jogo dos Amigos e Adote um Aluno aparecem', async () => {
+    const { nomePublicoDaCampanha } = await import('./retrospectiva');
+    expect(nomePublicoDaCampanha('Jogo dos Amigos 2022 - Doadores')).toBe('Jogo dos Amigos 2022');
+    expect(nomePublicoDaCampanha('Doadores Jogo dos Amigos')).toBe('Jogo dos Amigos');
+    expect(nomePublicoDaCampanha('Doadores Adote um aluno FUVEST')).toBe('Adote um Aluno');
+    expect(nomePublicoDaCampanha('Adote um Aluno 2026')).toBe('Adote um Aluno 2026');
+    for (const c of ['Ex-iteanos (Grupos de turma) - Doadores', 'Inicial - Iteanos', 'Coronavirus - Doadores', 'Inscritos Corrida', 'Doe 2026', 'Página Inicial - Boas vindas doadores'])
+      expect(nomePublicoDaCampanha(c)).toBe('');
   });
 });
 
@@ -107,5 +119,27 @@ describe('quem parou ou está em atraso', () => {
     const u = linhasPontuais([], vs, 2026);
     expect(u).toHaveLength(1);
     expect(u[0]).toMatchObject({ primeiroNome: 'Quel', situacao: 'parou', total: 40, mesesComDoacao: [6], campanha: 'Jogo dos Amigos 2026' });
+  });
+});
+
+describe('correções das prévias', () => {
+  // Dados inventados.
+  const semMeses = (v: VisaoDoador, faltam: number[]) => ({ ...v, cobrancas: v.cobrancas.map((c) => (faltam.includes(Number(c.competencia!.slice(0, 2))) ? { ...c, pago_em: null } : c)) }) as VisaoDoador;
+  it('"voltou" só com 2+ meses sem pagar e para quem já doava antes do ano', () => {
+    const rec = (m: string) => ({ recuperado: { recuperado_em: `2026-${m}-10`, status: 'recuperado' } } as never);
+    const umMes = semMeses(visao('a', 'Alberto Um', '2024-01-01', 30, 30, rec('11')), [10]);
+    const pausa = semMeses(visao('b', 'Bia Pausa', '2024-01-01', 30, 30, rec('08')), [5, 6, 7]);
+    const novo = semMeses(visao('c', 'Caio Novo', '2026-01-10', 11, 30, rec('08')), [5, 6, 7]);
+    const l = linhasRetrospectiva([umMes, pausa, novo], 2026);
+    const tipos = (n: string) => l.find((x) => x.primeiroNome === n)!.selos.map((s) => s.tipo);
+    expect(tipos('Alberto')).not.toContain('voltou');
+    expect(tipos('Bia')).toContain('voltou');
+    expect(tipos('Caio')).not.toContain('voltou');
+    expect(tipos('Caio')).toContain('primeiro_ano');
+  });
+  it('dezembro em aberto conta para quem está em dia', () => {
+    const v = semMeses(visao('d', 'Dora Dez', '2024-01-01', 30, 30, { situacao: 'em_dia' } as never), [12]);
+    const l = linhasRetrospectiva([v], 2026)[0];
+    expect(l.mesesComDoacao).toContain(12);
   });
 });
