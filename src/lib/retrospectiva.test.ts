@@ -75,18 +75,6 @@ describe('campanha de ano anterior', () => {
   });
 });
 
-describe('dia especial', () => {
-  it('reconhece datas fixas e móveis', async () => {
-    const { diaEspecial } = await import('./retrospectiva');
-    expect(diaEspecial('2026-05-10')).toBe('Dia das Mães');
-    expect(diaEspecial('2026-08-09')).toBe('Dia dos Pais');
-    expect(diaEspecial('2026-12-01')).toBe('Dia de Doar');
-    expect(diaEspecial('2025-12-02')).toBe('Dia de Doar');
-    expect(diaEspecial('2026-10-12')).toBe('Dia das Crianças');
-    expect(diaEspecial('2026-05-11')).toBeNull();
-  });
-});
-
 describe('fichas', () => {
   it('lê só os campos da retrospectiva', async () => {
     const { lerFichas, nomeCurto } = await import('./fichas');

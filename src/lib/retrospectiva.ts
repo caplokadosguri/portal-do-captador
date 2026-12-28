@@ -9,8 +9,8 @@ import { desistiu } from './recuperacao';
 import { ehPontual } from './situacao';
 
 export type TipoSelo = 'ranking' | 'voltou' | 'reta_final' | 'primeiro_ano' | 'cedo' | 'fim_campanha' | 'de_casa'
-  | 'aniversario' | 'dia_especial' | 'estado_raro';
-/** pct: % do ranking, posição na campanha (0–100), anos do aniversário ou dia do dia especial. mes: mês da volta ou do dia especial. */
+  | 'aniversario' | 'estado_raro';
+/** pct: % do ranking, posição na campanha (0–100) ou anos do aniversário. mes: mês da volta. */
 export interface Selo { tipo: TipoSelo; texto: string; pct?: number; mes?: number; prio?: number }
 
 interface LinhaBase {
@@ -53,32 +53,6 @@ export function textoDoTempo(meses: number): string {
   const a = anos ? `${anos} ${anos === 1 ? 'ano' : 'anos'}` : '';
   const m = resto ? `${resto} ${resto === 1 ? 'mês' : 'meses'}` : '';
   return [a, m].filter(Boolean).join(' e ');
-}
-
-/** Data simbólica (AAAA-MM-DD) → nome do dia, ou null. */
-export function diaEspecial(iso: string): string | null {
-  const [a, m, d] = iso.split('-').map(Number);
-  if (!a || !m || !d) return null;
-  const fixos: Record<string, string> = {
-    '01-01': 'primeiro dia do ano', '08-11': 'Dia do Estudante', '10-12': 'Dia das Crianças', '10-15': 'Dia do Professor',
-    '12-24': 'véspera de Natal', '12-25': 'Natal',
-  };
-  const fixo = fixos[iso.slice(5, 10)];
-  if (fixo) return fixo;
-  const domingo = (mes: number, n: number) => { const p = new Date(Date.UTC(a, mes - 1, 1)).getUTCDay(); return 1 + ((7 - p) % 7) + 7 * (n - 1); };
-  if (m === 5 && d === domingo(5, 2)) return 'Dia das Mães';
-  if (m === 8 && d === domingo(8, 2)) return 'Dia dos Pais';
-  // Dia de Doar: a terça depois da 4ª quinta-feira de novembro.
-  const q1 = new Date(Date.UTC(a, 10, 1)).getUTCDay(), quinta4 = 1 + ((4 - q1 + 7) % 7) + 21;
-  const doar = new Date(Date.UTC(a, 10, quinta4 + 5));
-  if (m === doar.getUTCMonth() + 1 && d === doar.getUTCDate()) return 'Dia de Doar';
-  return null;
-}
-
-const comArtigo = (dia: string) => (/^(primeiro|véspera)/.test(dia) ? `no ${dia}`.replace('no véspera', 'na véspera') : dia === 'Natal' ? 'no Natal' : `no ${dia}`);
-function seloDia(iso: string, verbo: string, prio: number): Selo | false {
-  const dia = diaEspecial(iso);
-  return !!dia && { tipo: 'dia_especial', texto: `${verbo} ${comArtigo(dia)}`, pct: Number(iso.slice(8, 10)), mes: Number(iso.slice(5, 7)), prio };
 }
 
 /** Estado com poucos doadores (até 5, fora SP): "Uma das só 3 pessoas que doaram do Amazonas". */
@@ -207,7 +181,6 @@ function mensaisBrutos(visoes: VisaoDoador[], ano: number, fichas: Ficha[] = [])
       !parou && voltou && { tipo: 'voltou', mes: Number(v.recuperado!.recuperado_em.slice(5, 7)), texto: `Voltou para o CASD em ${ano}`, prio: 4 },
       inicio >= `${ano}-10-01` && { tipo: 'reta_final', texto: `Chegou na reta final de ${ano}`, prio: 5 },
       inicio >= `${ano}-01-01` && inicio < `${ano}-10-01` && { tipo: 'primeiro_ano', texto: 'Primeiro ano com o CASD', prio: 6 },
-      seloDia(inicio, 'Começou a doar', 7),
       // prio 8: estado raro (depois de juntar todo mundo)
       anosNoAno >= 1 && (!parou || `${ano}${inicio.slice(4, 10)}` <= ultimoPago) && { tipo: 'aniversario', pct: anosNoAno, texto: `Completou ${anosNoAno} ${anosNoAno === 1 ? 'ano' : 'anos'} com o CASD em ${ano}`, prio: 9 },
     ];
@@ -295,11 +268,9 @@ function pontuaisBrutos(fichas: Ficha[], visoes: VisaoDoador[], ano: number): Li
   const momento = (comCampanha: Ficha | undefined, campanha: string, primeira: Ficha): Selo[] => {
     const f = comCampanha ?? primeira;
     const pos = comCampanha ? posicaoNa(campanha, f.criadaEm) : null;
-    const dia = seloDia(f.criadaEm, 'Doou', 5);
-    const extra: Selo[] = dia ? [dia] : [];
-    if (pos !== null && pos <= 0.15) return [{ tipo: 'cedo', pct: Math.round(pos * 100), texto: `Entre os primeiros a doar no ${campanha}`, prio: 3 }, ...extra];
-    if (pos !== null && pos >= 0.85) return [{ tipo: 'fim_campanha', pct: Math.round(pos * 100), texto: `Chegou na reta final do ${campanha}`, prio: 3 }, ...extra];
-    return [...(primeira.criadaEm >= `${ano}-10-01` ? [{ tipo: 'reta_final' as const, texto: `Chegou na reta final de ${ano}`, prio: 4 }] : []), ...extra];
+    if (pos !== null && pos <= 0.15) return [{ tipo: 'cedo', pct: Math.round(pos * 100), texto: `Entre os primeiros a doar no ${campanha}`, prio: 3 }];
+    if (pos !== null && pos >= 0.85) return [{ tipo: 'fim_campanha', pct: Math.round(pos * 100), texto: `Chegou na reta final do ${campanha}`, prio: 3 }];
+    return primeira.criadaEm >= `${ano}-10-01` ? [{ tipo: 'reta_final', texto: `Chegou na reta final de ${ano}`, prio: 4 }] : [];
   };
   const linhas: (LinhaPontual & { email?: string })[] = [...grupos.entries()].map(([email, lista]) => {
     const primeira = lista[0];
