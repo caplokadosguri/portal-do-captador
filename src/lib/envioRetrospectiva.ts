@@ -30,15 +30,19 @@ export function generoPeloNome(nome: string): 'm' | 'f' | '' {
   return '';
 }
 
-export function textoDoVideo(tratamento: string, ano = 2026): string {
+// Duas mensagens de uma linha cada: célula com quebra de linha vai entre aspas quando copiada do Excel.
+export function textoDoVideo(tratamento: string, ano = 2026): [string, string] {
   const doador = tratamento === 'f' ? 'doadora' : tratamento === 'm' ? 'doador' : 'doador(a)';
-  return `Para finalizar o ano com chave de ouro e como forma de agradecimento pelo seu apoio ao longo de ${ano}, queremos recordar com você tudo o que foi feito no CASD ao longo desses 12 meses e como você foi parte essencial disso.\n\nPor isso, fizemos um vídeo de retrospectiva do seu ano como ${doador} e produzimos a nossa revista anual, para mostrar para onde seu apoio foi.`;
+  return [
+    `Para finalizar o ano com chave de ouro e como forma de agradecimento pelo seu apoio ao longo de ${ano}, queremos recordar com você tudo o que foi feito no CASD ao longo desses 12 meses e como você foi parte essencial disso.`,
+    `Por isso, fizemos um vídeo de retrospectiva do seu ano como ${doador} e produzimos a nossa revista anual, para mostrar para onde seu apoio foi.`,
+  ];
 }
 
 /** Depois do vídeo e da revista: a mesma frase final do vídeo. */
 export function mensagemFinal(situacao: string, ano = 2026): string {
   const fim = situacao === 'em dia' ? 'continuar contando com você' : situacao === 'inadimplente' || situacao === 'parou' ? 'poder voltar a contar com você' : 'poder contar com você';
-  return `Em nome de todo o CASD, esperamos ${fim} em ${ano + 1}.`;
+  return `Em nome de todo o CASD, agradecemos seu apoio e esperamos ${fim} em ${ano + 1}.`;
 }
 
 export interface LinhaEnvio {
@@ -54,6 +58,7 @@ export interface LinhaEnvio {
   mensagem1: string;
   mensagem2: string;
   mensagem3: string;
+  mensagem4: string;
   arquivo: string;
 }
 
@@ -84,8 +89,9 @@ export function listaDeEnvio(visoes: VisaoDoador[], ano: number, fichas: Ficha[]
       link: telefoneInternacional(numero) ? `https://wa.me/${telefoneInternacional(numero)}` : '',
       primeiroNome: l.primeiroNome,
       mensagem1: apresentacao(l.primeiroNome),
-      mensagem2: textoDoVideo(l.tratamento || generoPeloNome(l.primeiroNome), ano),
-      mensagem3: mensagemFinal(l.situacao, ano),
+      mensagem2: textoDoVideo(l.tratamento || generoPeloNome(l.primeiroNome), ano)[0],
+      mensagem3: textoDoVideo(l.tratamento || generoPeloNome(l.primeiroNome), ano)[1],
+      mensagem4: mensagemFinal(l.situacao, ano),
       arquivo: l.arquivo,
     };
   });
@@ -105,7 +111,7 @@ const COLUNAS: Coluna<LinhaEnvio>[] = [
   { titulo: 'Abrir conversa', largura: 16, valor: (l) => (l.link ? 'Abrir' : ''), formula: (ref) => (ref('Link') ? `IF(${ref('Link')}="","",HYPERLINK(${ref('Link')},"Abrir"))` : null) },
   { titulo: 'Arquivo do vídeo', largura: 26, valor: (l) => l.arquivo },
   { titulo: 'Enviado', valor: () => '' },
-  // 1 e 2 antes do vídeo e da revista; 3 depois. A saudação muda com a hora em que a planilha é aberta.
+  // 1, 2 e 3 antes do vídeo e da revista; 4 depois. A saudação muda com a hora em que a planilha é aberta.
   { titulo: 'Primeiro nome', largura: 14, valor: (l) => l.primeiroNome },
   { titulo: '1. Apresentação', largura: 60, valor: (l) => l.mensagem1,
     formula: (ref) => {
@@ -113,7 +119,8 @@ const COLUNAS: Coluna<LinhaEnvio>[] = [
       return n ? `IF(HOUR(NOW())<12,"Bom dia",IF(HOUR(NOW())<18,"Boa tarde","Boa noite"))&", "&IF(${n}="","",${n}&", ")&"tudo bem? Aqui quem fala é o Rafael, diretor de captação do CASD, esse é o nosso novo número de contato."` : null;
     } },
   { titulo: '2. Antes do vídeo', largura: 60, valor: (l) => l.mensagem2 },
-  { titulo: '3. Depois do vídeo e da revista', largura: 50, valor: (l) => l.mensagem3 },
+  { titulo: '3. Antes do vídeo', largura: 60, valor: (l) => l.mensagem3 },
+  { titulo: '4. Depois do vídeo e da revista', largura: 50, valor: (l) => l.mensagem4 },
 ];
 
 export function exportarListaDeEnvio(visoes: VisaoDoador[], ano: number, fichas: Ficha[]): Exportacao {

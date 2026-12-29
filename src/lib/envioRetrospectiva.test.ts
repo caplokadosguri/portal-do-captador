@@ -15,19 +15,20 @@ describe('lista de envio', () => {
     expect(l.map((x) => x.dia)).toEqual([1, 1, 1, 2, 2, 2]);
     expect(l[0]).toMatchObject({ nome: 'PessoaA Exemplo', tipo: 'Mensal', situacao: 'em dia', whatsapp: '(12) 99999-0000', aceitaWhatsapp: 'sim', link: 'https://wa.me/5512999990000' });
     expect(l[0].mensagem1).toContain('Boa tarde, Pessoaa, tudo bem?');
-    expect(l[0].mensagem3).toBe('Em nome de todo o CASD, esperamos continuar contando com você em 2027.');
+    expect(l[0].mensagem4).toBe('Em nome de todo o CASD, agradecemos seu apoio e esperamos continuar contando com você em 2027.');
+    expect(l[0].mensagem2 + l[0].mensagem3).not.toContain('\n');
   });
   it('mensagens por público', () => {
     expect(apresentacao('', 'Bom dia')).toBe('Bom dia, tudo bem? Aqui quem fala é o Rafael, diretor de captação do CASD, esse é o nosso novo número de contato.');
-    expect(textoDoVideo('f')).toContain('como doadora e');
-    expect(textoDoVideo('')).toContain('como doador(a) e');
+    expect(textoDoVideo('f')[1]).toContain('como doadora e');
+    expect(textoDoVideo('')[1]).toContain('como doador(a) e');
   });
   it('gênero pelo nome quando o cadastro não diz', async () => {
     const { generoPeloNome } = await import('./envioRetrospectiva');
     expect(['Ana', 'Beatriz', 'Isabel', 'Aline', 'Raquel', 'Gisele', 'Thaís', 'Yasmin'].map(generoPeloNome)).toEqual(Array(8).fill('f'));
     expect(['João', 'Rafael', 'Lucas', 'Luiz', 'José', 'André', 'Vinícius', 'Wellington', 'Henrique', 'Davi', 'Arthur', 'Luca'].map(generoPeloNome)).toEqual(Array(12).fill('m'));
     expect(generoPeloNome('')).toBe('');
-    expect(mensagemFinal('parou')).toBe('Em nome de todo o CASD, esperamos poder voltar a contar com você em 2027.');
-    expect(mensagemFinal('')).toBe('Em nome de todo o CASD, esperamos poder contar com você em 2027.');
+    expect(mensagemFinal('parou')).toBe('Em nome de todo o CASD, agradecemos seu apoio e esperamos poder voltar a contar com você em 2027.');
+    expect(mensagemFinal('')).toBe('Em nome de todo o CASD, agradecemos seu apoio e esperamos poder contar com você em 2027.');
   });
 });
