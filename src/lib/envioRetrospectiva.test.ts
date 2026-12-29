@@ -18,9 +18,15 @@ describe('lista de envio', () => {
     expect(l[0].mensagem3).toBe('Em nome de todo o CASD, esperamos continuar contando com você em 2027.');
   });
   it('mensagens por público', () => {
-    expect(apresentacao('', 'Bom dia')).toBe('Bom dia, tudo bem? Me chamo Rafael e sou o diretor de captação do CASD, esse é o nosso novo número de contato.');
+    expect(apresentacao('', 'Bom dia')).toBe('Bom dia, tudo bem? Aqui quem fala é o Rafael, diretor de captação do CASD, esse é o nosso novo número de contato.');
     expect(textoDoVideo('f')).toContain('como doadora e');
     expect(textoDoVideo('')).toContain('como doador(a) e');
+  });
+  it('gênero pelo nome quando o cadastro não diz', async () => {
+    const { generoPeloNome } = await import('./envioRetrospectiva');
+    expect(['Ana', 'Beatriz', 'Isabel', 'Aline', 'Raquel', 'Gisele', 'Thaís', 'Yasmin'].map(generoPeloNome)).toEqual(Array(8).fill('f'));
+    expect(['João', 'Rafael', 'Lucas', 'Luiz', 'José', 'André', 'Vinícius', 'Wellington', 'Henrique', 'Davi', 'Arthur', 'Luca'].map(generoPeloNome)).toEqual(Array(12).fill('m'));
+    expect(generoPeloNome('')).toBe('');
     expect(mensagemFinal('parou')).toBe('Em nome de todo o CASD, esperamos poder voltar a contar com você em 2027.');
     expect(mensagemFinal('')).toBe('Em nome de todo o CASD, esperamos poder contar com você em 2027.');
   });

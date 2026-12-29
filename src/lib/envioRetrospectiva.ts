@@ -10,7 +10,24 @@ import { retrospectivaCompleta } from './retrospectiva';
 
 /** Saudação + apresentação (a saudação vem da fórmula da planilha, pela hora em que ela é aberta). */
 export function apresentacao(nome: string, saudacao = 'Boa tarde'): string {
-  return `${saudacao}, ${nome ? `${nome}, ` : ''}tudo bem? Me chamo Rafael e sou o diretor de captação do CASD, esse é o nosso novo número de contato.`;
+  return `${saudacao}, ${nome ? `${nome}, ` : ''}tudo bem? Aqui quem fala é o Rafael, diretor de captação do CASD, esse é o nosso novo número de contato.`;
+}
+
+const semAcento = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const FEMININOS = new Set(['beatriz', 'raquel', 'rachel', 'isabel', 'mabel', 'ester', 'esther', 'miriam', 'mirian', 'ingrid', 'lilian', 'vivian',
+  'karen', 'ellen', 'helen', 'carmen', 'ruth', 'rute', 'agnes', 'ines', 'lourdes', 'mercedes', 'thais', 'tais', 'isis', 'iris', 'yasmin', 'jasmin',
+  'kelly', 'sueli', 'marli', 'shirley', 'evelyn', 'nicole', 'monique', 'ivone', 'cleide', 'neide', 'noemi', 'lais', 'cristal', 'raissa', 'abigail', 'judite', 'edite']);
+const MASCULINOS = new Set(['luca', 'joshua', 'nikita', 'jose', 'andre', 'davi', 'luiz', 'luis', 'caique', 'kaique', 'jorge', 'igor', 'ivan', 'allan', 'alan',
+  'ryan', 'kaua', 'juan', 'noah', 'ali', 'yuri', 'rene', 'jair', 'ademir', 'valdir', 'edir', 'eli', 'levi', 'ravi', 'rui', 'ary', 'thierry', 'henry', 'harry']);
+/** Gênero pelo primeiro nome, quando o cadastro não diz ('' = não dá para saber). */
+export function generoPeloNome(nome: string): 'm' | 'f' | '' {
+  const n = semAcento(nome.trim().split(/\s+/)[0] ?? '');
+  if (!n) return '';
+  if (FEMININOS.has(n)) return 'f';
+  if (MASCULINOS.has(n)) return 'm';
+  if (/(a|ane|ine|ele|elle|ise|ice|ete|ette|iz|lyn|ah|ly)$/.test(n)) return 'f';
+  if (/(o|son|el|us|os|as|or|ur|er|ique|ipe|e[iu]|ton|im|am|an|on|ir|ar|ael|iel|il|i)$/.test(n)) return 'm';
+  return '';
 }
 
 export function textoDoVideo(tratamento: string, ano = 2026): string {
@@ -67,7 +84,7 @@ export function listaDeEnvio(visoes: VisaoDoador[], ano: number, fichas: Ficha[]
       link: telefoneInternacional(numero) ? `https://wa.me/${telefoneInternacional(numero)}` : '',
       primeiroNome: l.primeiroNome,
       mensagem1: apresentacao(l.primeiroNome),
-      mensagem2: textoDoVideo(l.tratamento, ano),
+      mensagem2: textoDoVideo(l.tratamento || generoPeloNome(l.primeiroNome), ano),
       mensagem3: mensagemFinal(l.situacao, ano),
       arquivo: l.arquivo,
     };
@@ -93,7 +110,7 @@ const COLUNAS: Coluna<LinhaEnvio>[] = [
   { titulo: '1. Apresentação', largura: 60, valor: (l) => l.mensagem1,
     formula: (ref) => {
       const n = ref('Primeiro nome');
-      return n ? `IF(HOUR(NOW())<12,"Bom dia",IF(HOUR(NOW())<18,"Boa tarde","Boa noite"))&", "&IF(${n}="","",${n}&", ")&"tudo bem? Me chamo Rafael e sou o diretor de captação do CASD, esse é o nosso novo número de contato."` : null;
+      return n ? `IF(HOUR(NOW())<12,"Bom dia",IF(HOUR(NOW())<18,"Boa tarde","Boa noite"))&", "&IF(${n}="","",${n}&", ")&"tudo bem? Aqui quem fala é o Rafael, diretor de captação do CASD, esse é o nosso novo número de contato."` : null;
     } },
   { titulo: '2. Antes do vídeo', largura: 60, valor: (l) => l.mensagem2 },
   { titulo: '3. Depois do vídeo e da revista', largura: 50, valor: (l) => l.mensagem3 },
